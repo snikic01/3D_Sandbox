@@ -7,64 +7,116 @@ from OpenGL.GLU import gluLookAt, gluPerspective
 
 class Camera:
     """
-    Predstavlja 3D kameru u prostoru.
-    Ovdje se čuva položaj i rotacija kamere, računa pravac kretanja
-    i postavljaju projekciona i view matrica za OpenGL.
+    RTS / top-down kamera.
+    Podržava:
+      - pomjeranje kamere kada se miš približi ivicama/ćoškovima ekrana (edge panning),
+      - zumiranje točkićem miša (scroll wheel) uz ograničenja,
+      - opciono pomjeranje preko WASD / strelica i reset/centriranje.
     """
 
-    def __init__(self, pos=(0.0, 2.0, 8.0), yaw=0.0, move_speed=6.0, turn_speed=2.0):
-        # Pozicija kamere u 3D prostoru (x, y, z) kao float32 vektor
+    def __init__(
+        self,
+        pos=(0.0, 9.0, 9.0),
+        yaw=0.0,
+        pitch=0.75,          # Ugao spuštanja pogleda nadole (u radijanima)
+        pan_speed=12.0,      # Brzina pomjeranja po mapi (jedinica/s)
+        zoom_speed=1.2,      # Jačina zuma po jednom "kliku" točkića
+        min_height=3.0,      # Najbliže podlozi (da ne prođe kroz grid Y=0)
+        max_height=25.0,     # Najdalje od podloge
+        edge_margin=24,      # Koliko piksela od ivice/ćoška aktivira pomjeranje
+    ):
         self.pos = np.array(pos, dtype=np.float32)
-        # Horizontalni ugao gledanja (yaw) u radijanima; 0 gleda ka negativnoj Z osi
         self.yaw = yaw
-        # Brzina kretanja (jedinica po sekundi) i brzina okretanja (radijana po sekundi)
-        self.move_speed = move_speed
-        self.turn_speed = turn_speed
+        self.pitch = pitch
+        self.pan_speed = pan_speed
+        self.zoom_speed = zoom_speed
+        self.min_height = min_height
+        self.max_height = max_height
+        self.edge_margin = edge_margin
 
-    def get_vectors(self):
-        """Vraća jedinične vektore 'naprijed' i 'desno' u horizontalnoj (XZ) ravni."""
-        forward = np.array([math.sin(self.yaw), 0.0, -math.cos(self.yaw)], dtype=np.float32)
-        right = np.array([math.cos(self.yaw), 0.0, math.sin(self.yaw)], dtype=np.float32)
-        return forward, right
+    def get_forward_3d(self):
+        """Vraća jedinični 3D vektor pravca gledanja (uključujući nagib nadole)."""
+        cos_pitch = math.cos(self.pitch)
+        dx = math.sin(self.yaw) * cos_pitch
+        dy = -math.sin(self.pitch)
+        dz = -math.cos(self.yaw) * cos_pitch
+        vec = np.array([dx, dy, dz], dtype=np.float32)
+        return vec / np.linalg.norm(vec)
 
-    def update(self, keys, dt):
-        """Ažurira rotaciju i poziciju kamere na osnovu pritisnutih tastera i proteklog vremena dt."""
-        # Okretanje lijevo/desno strelicama
-        if keys[pygame.K_LEFT]:
-            self.yaw += self.turn_speed * dt
-        if keys[pygame.K_RIGHT]:
-            self.yaw -= self.turn_speed * dt
+    def get_ground_axes(self):
+        """
+        Vraća 'naprijed' i 'desno' vektore projektovane na horizontalnu (XZ) ravan,
+        da pomjeranje mišem po ekranu uvijek prati ekran nezavisno od nagiba kamere.
+        """
+        forward_xz = np.array([math.sin(self.yaw), 0.0, -math.cos(self.yaw)], dtype=np.float32)
+        right_xz = np.array([math.cos(self.yaw), 0.0, math.sin(self.yaw)], dtype=np.float32)
+        return forward_xz, right_xz
 
-        forward, right = self.get_vectors()
+    def handle_scroll(self, wheel_y):
+        """
+        Reaguje na točkić miša:
+          - wheel_y > 0 -> scroll gore -> zumira unutra (bliže sceni)
+          - wheel_y < 0 -> scroll dole -> zumira napolje (dalje od scene)
+        """
+        if wheel_y == 0:
+            return
 
-        # Kretanje naprijed/nazad i bočno (W/A/S/D)
-        if keys[pygame.K_w]:
-            self.pos += forward * self.move_speed * dt
-        if keys[pygame.K_s]:
-            self.pos -= forward * self.move_speed * dt
-        if keys[pygame.K_d]:
-            self.pos += right * self.move_speed * dt
-        if keys[pygame.K_a]:
-            self.pos -= right * self.move_speed * dt
+        forward = self.get_forward_3d()
+        step = wheel_y * self.zoom_speed
+        new_pos = self.pos + forward * step
 
-        # Vertikalno pomjeranje po Y osi (Space = gore, Left Shift = dolje)
-        if keys[pygame.K_SPACE]:
-            self.pos[1] += self.move_speed * dt
-        if keys[pygame.K_LSHIFT]:
-            self.pos[1] -= self.move_speed * dt
+        # Ograniči visinu kamere da ostane između min_height i max_height
+        if self.min_height <= new_pos[1] <= self.max_height:
+            self.pos = new_pos
+
+    def update(self, keys, dt, width, height, enable_edge_pan=True):
+        """
+        Ažurira poziciju kamere na osnovu položaja miša (ivice/ćoškovi)
+        i opciono tastera.
+        """
+        forward_xz, right_xz = self.get_ground_axes()
+        move_dir = np.zeros(3, dtype=np.float32)
+
+        # 1. Edge panning: provjera da li je miš blizu ivice ili ćoška prozora
+        if enable_edge_pan and pygame.mouse.get_focused():
+            mx, my = pygame.mouse.get_pos()
+
+            if mx <= self.edge_margin:
+                move_dir -= right_xz
+            elif mx >= width - self.edge_margin:
+                move_dir += right_xz
+
+            # U Pygame koordinatama y=0 je vrh ekrana, y=height je dno
+            if my <= self.edge_margin:
+                move_dir += forward_xz
+            elif my >= height - self.edge_margin:
+                move_dir -= forward_xz
+
+        # 2. Opciona kontrola tastaturom (korisno ako testiraš bez guranja miša u ćošak)
+        if keys[pygame.K_a] or keys[pygame.K_LEFT]:
+            move_dir -= right_xz
+        if keys[pygame.K_d] or keys[pygame.K_RIGHT]:
+            move_dir += right_xz
+        if keys[pygame.K_w] or keys[pygame.K_UP]:
+            move_dir += forward_xz
+        if keys[pygame.K_s] or keys[pygame.K_DOWN]:
+            move_dir -= forward_xz
+
+        # Normalizuj vektor kretanja da dijagonalno pomjeranje (u ćošku) ne bude brže
+        norm = np.linalg.norm(move_dir)
+        if norm > 0.0:
+            move_dir = move_dir / norm
+            self.pos += move_dir * self.pan_speed * dt
 
     def apply_view(self, width, height):
-        """Postavlja perspektivnu projekciju i položaj/cilj kamere u OpenGL matricama."""
-        forward, _ = self.get_vectors()
-        # Tačka u koju kamera gleda nalazi se ispred trenutne pozicije
+        """Postavlja perspektivnu kameru i pogled ka tački ispred kamere."""
+        forward = self.get_forward_3d()
         target = self.pos + forward
 
-        # Projekciona matrica: definiše vidno polje (FOV), odnos stranica i blisku/daleku ravan
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
-        gluPerspective(60.0, width / height, 0.1, 100.0)
+        gluPerspective(60.0, width / height, 0.1, 150.0)
 
-        # ModelView matrica: smješta kameru u svijet (od 'pos' ka 'target', sa 'up' = +Y)
         glMatrixMode(GL_MODELVIEW)
         glLoadIdentity()
         gluLookAt(

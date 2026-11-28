@@ -1,5 +1,5 @@
 import pygame
-from pygame.locals import DOUBLEBUF, KEYDOWN, K_ESCAPE, OPENGL, QUIT
+from pygame.locals import DOUBLEBUF, KEYDOWN, K_ESCAPE, MOUSEWHEEL, OPENGL, QUIT
 
 from kamere.camera import Camera
 from renderer.context import init_context
@@ -28,16 +28,18 @@ def main():
         # Delta time (dt) u sekundama — osigurava ujednačenu brzinu nezavisno od FPS-a
         dt = clock.tick(60) / 1000.0
 
-        # 1. Obrada sistemskih događaja (zatvaranje prozora, ESC taster)
+        # 1. Obrada sistemskih događaja (zatvaranje prozora, ESC, točkić miša)
         for event in pygame.event.get():
             if event.type == QUIT:
                 running = False
             elif event.type == KEYDOWN and event.key == K_ESCAPE:
                 running = False
+            elif event.type == MOUSEWHEEL:
+                camera.handle_scroll(event.y)
 
         # 2. Ažuriranje stanja na osnovu trenutnog unosa i vremena dt
         keys = pygame.key.get_pressed()
-        camera.update(keys, dt)
+        camera.update(keys, dt, width, height, enable_edge_pan=True)
 
         # 3. Renderovanje 3D scene i zamjena prednjeg/zadnjeg bafera
         render_scene(camera, objects, width, height)
