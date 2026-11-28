@@ -43,6 +43,7 @@ class Unit(Entity):
         self.attack_range = float(attack_range)
         self.attack_cooldown = float(attack_cooldown)
         self._attack_timer = 0.0
+        self.current_target = None
 
         stats = compute_unit_derived_stats(
             self.strength, self.agility, self.intelligence,
@@ -106,7 +107,7 @@ class Unit(Entity):
 
         center_dist = math.hypot(tx - ux, tz - uz)
         return max(0.0, center_dist - u_rad - self._entity_xz_radius(target))
-    
+
     def _find_nearest_enemy(self, all_entities):
         """Pronalazi najbližeg živog neprijatelja različitog tima unutar aggro_range."""
         if not all_entities:
@@ -144,28 +145,40 @@ class Unit(Entity):
 
         enemy, dist = self._find_nearest_enemy(all_entities)
         if enemy is None:
+            self.current_target = None
             return
+
+        self.current_target = enemy
+
+        # Okreni jedinicu ka meti čim ima aktivnog neprijatelja
+        dx = float(enemy.pos[0] - self.pos[0])
+        dz = float(enemy.pos[2] - self.pos[2])
+        if math.hypot(dx, dz) > 1e-4:
+            self.yaw = math.atan2(dx, dz)
 
         is_static_building = float(getattr(enemy, "move_speed", 0.0)) <= 0.0
         effective_range = min(self.attack_range, 0.35) if is_static_building else self.attack_range
 
         if dist > effective_range:
-            # Priđi najbližem neprijatelju dok ne dođe bukvalno uz ivicu mete
+            # Očisti eventualni zaostali path i priđi meti dok ne dođe uz ivicu
+            self.path = []
             self.target_pos = np.array(
                 [float(enemy.pos[0]), float(self.pos[1]), float(enemy.pos[2])],
                 dtype=np.float32,
             )
         else:
-            # Zaustavi kretanje i napadni čim istekne cooldown
+            # Stani na ivici mete i zadaj udarac čim istekne cooldown
+            self.path = []
             self.target_pos = None
             if self._attack_timer <= 0.0:
                 if hasattr(enemy, "take_damage"):
                     enemy.take_damage(self.attack_damage)
                 self._attack_timer = self.attack_cooldown
-
+    
     def update(self, dt, all_entities=None):
         """Ažurira regeneraciju, borbeni AI (kada nema ručne komande) i kretanje/nestajanje."""
         if not self.is_alive:
+            self.current_target = None
             self.start_dying()
             self.update_dying(dt)
             return

@@ -2,6 +2,7 @@ from renderer.context import clear_frame
 from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_cube, draw_grid, draw_selection_ring
 from renderer.turret_renderer import draw_portable_turret
+from renderer.unit_renderer import draw_portable_creep, draw_portable_hero
 from world.placement import has_build_obstruction
 
 
@@ -30,20 +31,15 @@ def _draw_build_preview(preview, entities):
         return
 
     obstructed = has_build_obstruction(ghost.pos, ghost.size, entities, ignore_entities=[ghost])
-    if obstructed:
-        draw_portable_turret(
-            ghost,
-            alpha=0.45,
-            tint=(0.95, 0.16, 0.14),
-            tint_strength=0.78,
-        )
+    tint = (0.95, 0.16, 0.14) if obstructed else (0.22, 0.85, 0.45)
+    alpha = 0.45 if obstructed else 0.50
+    tint_strength = 0.78 if obstructed else 0.35
+
+    ghost_kind = getattr(ghost, "kind", getattr(ghost, "building_type", ""))
+    if ghost_kind == "farm":
+        draw_portable_farm(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
     else:
-        draw_portable_turret(
-            ghost,
-            alpha=0.50,
-            tint=(0.22, 0.85, 0.45),
-            tint_strength=0.35,
-        )
+        draw_portable_turret(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
 
 
 def render_scene(camera, entities, width, height, projectiles=None, build_preview=None):
@@ -73,7 +69,7 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
                     color=(0.95, 0.35, 0.25),
                 )
 
-        # Glavni 3D oblik entiteta: turret, farma ili običan kvadar
+        # Glavni 3D oblik entiteta: turret, farma, heroj, creep ili običan kvadar
         entity_kind = getattr(
             entity,
             "kind",
@@ -83,6 +79,10 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
             draw_portable_turret(entity)
         elif entity_kind == "farm":
             draw_portable_farm(entity)
+        elif entity_kind == "hero":
+            draw_portable_hero(entity)
+        elif entity_kind == "creep":
+            draw_portable_creep(entity)
         else:
             draw_cube(
                 center=tuple(entity.pos),
