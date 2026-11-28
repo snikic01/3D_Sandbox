@@ -1,0 +1,35 @@
+# Osetljivi podaci i lokalna konfiguracija
+.env
+.env.*
+!.env.example
+
+# Python bajtkod i keš
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtuelna okruženja
+venv/
+.venv/
+env/
+.env_venv/
+
+# Build i distribucija
+build/
+dist/
+
+# Lokalni fajlovi baza, logovi i privremeni podaci
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# Editor / OS fajlovi
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
