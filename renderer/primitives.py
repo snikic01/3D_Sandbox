@@ -1,7 +1,26 @@
-from OpenGL.GL import GL_LINES, GL_QUADS, glBegin, glColor3f, glEnd, glVertex3f, glVertex3fv
-
+import math
+from OpenGL.GL import (
+    GL_LINE_LOOP,
+    GL_LINES,
+    GL_QUADS,
+    glBegin,
+    glColor3f,
+    glEnd,
+    glVertex3f,
+    glVertex3fv,
+)
 # Niskonivojske funkcije za iscrtavanje osnovnih 3D oblika pomoću PyOpenGL-a.
 
+def draw_selection_ring(center_x, center_z, radius=1.0, y=0.02, segments=32, color=(0.2, 0.95, 0.4)):
+    """Crta prsten na podlozi oko selektovanog entiteta."""
+    glBegin(GL_LINE_LOOP)
+    glColor3f(*color)
+    for i in range(segments):
+        angle = (2.0 * math.pi * i) / segments
+        x = center_x + math.cos(angle) * radius
+        z = center_z + math.sin(angle) * radius
+        glVertex3f(x, y, z)
+    glEnd()
 
 def draw_grid(size=20, step=1.0):
     """Crta referentnu mrežu na podlozi (ravan Y = 0) radi lakše orijentacije u 3D prostoru."""

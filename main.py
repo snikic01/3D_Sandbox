@@ -4,7 +4,7 @@ from pygame.locals import DOUBLEBUF, KEYDOWN, K_ESCAPE, MOUSEWHEEL, OPENGL, QUIT
 from kamere.camera import Camera
 from renderer.context import init_context
 from renderer.scene_renderer import render_scene
-from world.entities import create_sample_objects
+from world.entities import create_initial_entities
 
 # Glavna ulazna tačka aplikacije: drži samo inicijalizaciju, petlju i koordinaciju modula.
 
@@ -16,10 +16,10 @@ def main():
     pygame.display.set_mode((width, height), DOUBLEBUF | OPENGL)
     pygame.display.set_caption("Moj 3D Engine - Sandbox")
 
-    # Inicijalizacija grafičkog konteksta, kamere i početnih objekata u svijetu
+    # Inicijalizacija grafičkog konteksta, kamere i početnih entiteta u svijetu
     init_context()
     camera = Camera()
-    objects = create_sample_objects()
+    entities = create_initial_entities()
 
     clock = pygame.time.Clock()
     running = True
@@ -41,8 +41,11 @@ def main():
         keys = pygame.key.get_pressed()
         camera.update(keys, dt, width, height, enable_edge_pan=True)
 
+        for entity in entities:
+            entity.update(dt)
+
         # 3. Renderovanje 3D scene i zamjena prednjeg/zadnjeg bafera
-        render_scene(camera, objects, width, height)
+        render_scene(camera, entities, width, height)
         pygame.display.flip()
 
     pygame.quit()
