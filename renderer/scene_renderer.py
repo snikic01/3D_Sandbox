@@ -1,5 +1,8 @@
 from renderer.context import clear_frame
+from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_cube, draw_grid, draw_selection_ring
+from renderer.turret_renderer import draw_portable_turret
+from world.placement import has_build_obstruction
 
 
 def _draw_projectiles(projectiles):
@@ -17,7 +20,33 @@ def _draw_projectiles(projectiles):
         )
 
 
-def render_scene(camera, entities, width, height, projectiles=None):
+def _draw_build_preview(preview, entities):
+    """Iscrtava providni ghost entitet: crven ako postoji kolizija, zelenkast ako je slobodno."""
+    if not preview:
+        return
+
+    ghost = preview.get("entity") if isinstance(preview, dict) else getattr(preview, "entity", preview)
+    if ghost is None:
+        return
+
+    obstructed = has_build_obstruction(ghost.pos, ghost.size, entities, ignore_entities=[ghost])
+    if obstructed:
+        draw_portable_turret(
+            ghost,
+            alpha=0.45,
+            tint=(0.95, 0.16, 0.14),
+            tint_strength=0.78,
+        )
+    else:
+        draw_portable_turret(
+            ghost,
+            alpha=0.50,
+            tint=(0.22, 0.85, 0.45),
+            tint_strength=0.35,
+        )
+
+
+def render_scene(camera, entities, width, height, projectiles=None, build_preview=None):
     """Čisti ekran, primjenjuje kameru i iscrtava mrežu, entitete, prstenove i metke."""
     clear_frame()
     camera.apply_view(width, height)
@@ -44,12 +73,25 @@ def render_scene(camera, entities, width, height, projectiles=None):
                     color=(0.95, 0.35, 0.25),
                 )
 
-        # Glavni 3D oblik entiteta (jedinice, creep-a ili zgrade)
-        draw_cube(
-            center=tuple(entity.pos),
-            size=tuple(entity.size),
-            color=entity.color,
+        # Glavni 3D oblik entiteta: turret, farma ili običan kvadar
+        entity_kind = getattr(
+            entity,
+            "kind",
+            getattr(entity, "building_type", getattr(entity, "type", "")),
         )
+        if entity_kind == "turret" or hasattr(entity, "aim_yaw"):
+            draw_portable_turret(entity)
+        elif entity_kind == "farm":
+            draw_portable_farm(entity)
+        else:
+            draw_cube(
+                center=tuple(entity.pos),
+                size=tuple(entity.size),
+                color=entity.color,
+            )
 
     # Iscrtaj metke koji trenutno lete ka svojim metama
     _draw_projectiles(projectiles)
+
+    # Iscrtaj opcioni eksterni preview ako je prosleđen
+    _draw_build_preview(build_preview, entities)

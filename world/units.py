@@ -77,6 +77,36 @@ class Unit(Entity):
             self.hp = min(self.max_hp, self.max_hp * ratio)
             self.mana = min(self.max_mana, self.mana)
 
+    def _entity_xz_radius(self, entity) -> float:
+        """Procjenjuje radijus entiteta u XZ ravni."""
+        size = getattr(entity, "size", None)
+        if size is None or len(size) < 3:
+            return 0.0
+        sx = float(size[0])
+        sz = float(size[2])
+        return 0.5 * math.hypot(sx, sz) * 0.82
+
+    def _distance_to_target(self, target) -> float:
+        """Vraća udaljenost u XZ ravni od ivice ove jedinice do ivice mete."""
+        ux = float(self.pos[0])
+        uz = float(self.pos[2])
+        tx = float(target.pos[0])
+        tz = float(target.pos[2])
+        u_rad = self._entity_xz_radius(self)
+
+        size = getattr(target, "size", None)
+        if size is not None and len(size) >= 3 and float(getattr(target, "move_speed", 0.0)) <= 0.0:
+            # Najkraće rastojanje od centra jedinice do XZ pravougaonika zgrade, umanjeno za radijus jedinice
+            half_w = float(size[0]) * 0.5
+            half_d = float(size[2]) * 0.5
+            dx = max(abs(ux - tx) - half_w, 0.0)
+            dz = max(abs(uz - tz) - half_d, 0.0)
+            center_to_box = math.hypot(dx, dz)
+            return max(0.0, center_to_box - u_rad)
+
+        center_dist = math.hypot(tx - ux, tz - uz)
+        return max(0.0, center_dist - u_rad - self._entity_xz_radius(target))
+    
     def _find_nearest_enemy(self, all_entities):
         """Pronalazi najbližeg živog neprijatelja različitog tima unutar aggro_range."""
         if not all_entities:
@@ -95,10 +125,7 @@ class Unit(Entity):
             if other_team is None or other_team == self.team:
                 continue
 
-            dist = math.hypot(
-                float(other.pos[0] - self.pos[0]),
-                float(other.pos[2] - self.pos[2]),
-            )
+            dist = self._distance_to_target(other)
             if dist <= best_dist:
                 best_dist = dist
                 best_enemy = other
@@ -119,8 +146,11 @@ class Unit(Entity):
         if enemy is None:
             return
 
-        if dist > self.attack_range:
-            # Priđi najbližem neprijatelju dok ne uđe u domet napada
+        is_static_building = float(getattr(enemy, "move_speed", 0.0)) <= 0.0
+        effective_range = min(self.attack_range, 0.35) if is_static_building else self.attack_range
+
+        if dist > effective_range:
+            # Priđi najbližem neprijatelju dok ne dođe bukvalno uz ivicu mete
             self.target_pos = np.array(
                 [float(enemy.pos[0]), float(self.pos[1]), float(enemy.pos[2])],
                 dtype=np.float32,

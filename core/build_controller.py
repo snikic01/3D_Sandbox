@@ -1,7 +1,12 @@
+from types import SimpleNamespace
 from pygame.locals import K_f, K_t
+
 from core.picking import screen_to_ground_xz
+from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_ghost_building
+from renderer.turret_renderer import draw_portable_turret
 from world.buildings import Building
+from world.placement import has_build_obstruction
 
 
 class BuildController:
@@ -51,17 +56,61 @@ class BuildController:
     def get_specs(self, btype):
         if btype == "turret":
             return {
-                "size": (2.0, 2.0, 2.0),
-                "ghost_color": (0.90, 0.45, 0.25),
-                "name": f"Turret {self.building_counter}",
-            }
+            "size": (1.2, 1.2, 1.2),
+            "ghost_color": (0.90, 0.45, 0.25),
+            "name": f"Turret {self.building_counter}",
+        }
+        # Površina 4.0 x 4.0 = 16 (4x veća osnova od 2.0 x 2.0 = 4 kod turret-a)
         return {
-            "size": (1.5, 1.5, 1.5),
-            "ghost_color": (0.30, 0.80, 0.50),
+            "size": (4.0, 1.5, 4.0),
+            "ghost_color": (0.42, 0.31, 0.20),
             "name": f"Farma {self.building_counter}",
         }
 
-    def draw_preview(self, mx, my, width, height, hud):
+    def _is_obstructed(self, pos, size, entities):
+        if not entities:
+            return False
+        return has_build_obstruction(pos, size, entities)
+
+    def _draw_ghost_for_type(self, btype, pos, size, color, obstructed):
+        ghost_entity = SimpleNamespace(
+            pos=pos,
+            size=size,
+            color=color,
+            aim_yaw=0.0,
+            recoil=0.0,
+            muzzle_flash=False,
+        )
+
+        if obstructed:
+            alpha = 0.45
+            tint = (0.95, 0.16, 0.14)
+            tint_strength = 0.78
+        else:
+            alpha = 0.50
+            tint = (0.22, 0.85, 0.45)
+            tint_strength = 0.32
+
+        if btype == "turret":
+            draw_portable_turret(
+                ghost_entity,
+                alpha=alpha,
+                tint=tint,
+                tint_strength=tint_strength,
+            )
+        elif btype == "farm":
+            draw_portable_farm(
+                ghost_entity,
+                alpha=alpha,
+                tint=tint,
+                tint_strength=tint_strength,
+            )
+        else:
+            gx, _, gz = pos
+            preview_color = (0.95, 0.18, 0.15) if obstructed else color
+            draw_ghost_building(gx, gz, size=size, color=preview_color)
+
+    def draw_preview(self, mx, my, width, height, hud, entities=None):
         if not self.is_active:
             return
         if hud.is_point_over_hud(mx, my, width, height):
@@ -73,7 +122,17 @@ class BuildController:
 
         gx, gz = ground_hit
         specs = self.get_specs(self.pending_build_type)
-        draw_ghost_building(gx, gz, size=specs["size"], color=specs["ghost_color"])
+        size = specs["size"]
+        pos = (gx, size[1] * 0.5, gz)
+        obstructed = self._is_obstructed(pos, size, entities)
+
+        self._draw_ghost_for_type(
+            self.pending_build_type,
+            pos=pos,
+            size=size,
+            color=specs["ghost_color"],
+            obstructed=obstructed,
+        )
 
     def handle_world_click(self, button, mx, my, height, entities):
         """
@@ -92,13 +151,18 @@ class BuildController:
             if ground_hit is not None:
                 hx, hz = ground_hit
                 specs = self.get_specs(self.pending_build_type)
-                self.building_counter += 1
+                size = specs["size"]
+                pos = (hx, size[1] * 0.5, hz)
 
+                if self._is_obstructed(pos, size, entities):
+                    return True
+
+                self.building_counter += 1
                 new_building = Building(
                     name=specs["name"],
                     building_type=self.pending_build_type,
-                    pos=(hx, specs["size"][1] * 0.5, hz),
-                    size=specs["size"],
+                    pos=pos,
+                    size=size,
                 )
                 entities.append(new_building)
                 self.cancel()

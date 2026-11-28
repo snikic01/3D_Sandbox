@@ -8,8 +8,8 @@ from renderer.context import init_context
 from renderer.scene_renderer import render_scene
 from ui.hud import RtsHud
 from world.buildings import Building
-from world.spawner import create_initial_entities
 from world.collisions import resolve_collisions
+from world.spawner import create_initial_entities
 
 
 def main():
@@ -40,7 +40,7 @@ def main():
         if not running:
             break
 
-        # 2. Ažuriranje kamere, entiteta, projektila i čišćenje nestalih objekata
+        # 2. Ažuriranje kamere, entiteta, sudara i projektila
         keys = pygame.key.get_pressed()
         camera.update(keys, dt, width, height, enable_edge_pan=True)
 
@@ -55,25 +55,20 @@ def main():
         # Razriješi sudare jedinica sa zgradama i drugim jedinicama u XZ ravni
         resolve_collisions(entities)
 
-        # Ažuriraj samo validne projektile
+        # Pomjeranje aktivnih metaka i uklanjanje onih koji su pogodili ili izgubili metu
         for proj in projectiles:
             if hasattr(proj, "update"):
                 proj.update(dt)
         projectiles = [proj for proj in projectiles if getattr(proj, "active", False)]
-        
-        # Pomjeranje aktivnih metaka i uklanjanje onih koji su pogodili ili izgubili metu
-        for proj in projectiles:
-            proj.update(dt)
-        projectiles = [proj for proj in projectiles if proj.active]
 
         # Ukloni entitete koji su završili animaciju nestajanja (is_finished == True)
         entities[:] = [e for e in entities if not getattr(e, "is_finished", False)]
 
-        # 3. Renderovanje 3D scene, projektila i preview-a gradnje
+        # 3. Renderovanje 3D scene, metaka i ghost preview-a gradnje
         render_scene(camera, entities, width, height, projectiles=projectiles)
 
         mx, my = pygame.mouse.get_pos()
-        builder.draw_preview(mx, my, width, height, hud)
+        builder.draw_preview(mx, my, width, height, hud, entities=entities)
 
         # 4. Izvršavanje klikova na svijet/HUD i iscrtavanje donjeg HUD panela
         input_handler.process_world_clicks(entities, height)
