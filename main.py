@@ -9,6 +9,7 @@ from renderer.scene_renderer import render_scene
 from ui.hud import RtsHud
 from world.buildings import Building
 from world.spawner import create_initial_entities
+from world.collisions import resolve_collisions
 
 
 def main():
@@ -46,11 +47,13 @@ def main():
         for entity in entities:
             if isinstance(entity, Building):
                 spawned = entity.update(dt, all_entities=entities)
-                # Dodaj u listu projektila samo ako je vraćen objekat projektila (ne float/int prihod)
                 if spawned is not None and hasattr(spawned, "update") and hasattr(spawned, "active"):
                     projectiles.append(spawned)
             else:
                 entity.update(dt, all_entities=entities)
+
+        # Razriješi sudare jedinica sa zgradama i drugim jedinicama u XZ ravni
+        resolve_collisions(entities)
 
         # Ažuriraj samo validne projektile
         for proj in projectiles:

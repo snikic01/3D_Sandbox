@@ -36,6 +36,11 @@ class Entity(StatsMixin):
         self.selected = False
         self.target_pos = None
         self.manual_target_pos = None
+        self.path = []
+
+        # Praćenje zastoja uz ivicu prepreke da bi jedinica mogla da preskoči zaglavljeni waypoint
+        self._stuck_timer = 0.0
+        self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
 
         # Stanje animacije umiranja i nestajanja nakon pada HP-a na 0
         self.is_dying = False
@@ -65,6 +70,8 @@ class Entity(StatsMixin):
         self.selected = False
         self.target_pos = None
         self.manual_target_pos = None
+        self.path = []
+        self._stuck_timer = 0.0
 
     def update_dying(self, dt: float):
         """Postepeno spušta entitet u podlogu i smanjuje ga dok potpuno ne nestane."""
@@ -84,38 +91,182 @@ class Entity(StatsMixin):
         if progress >= 1.0:
             self.visible = False
 
-    def set_move_target(self, x, z):
-        """Postavlja ručnu ciljnu (x, z) tačku kretanja koja ima prioritet nad auto-combat AI-jem."""
+    def set_path(self, waypoints, manual: bool = False):
+        """Postavlja listu (x, z) waypoint tačaka koje entitet prati redom."""
         if not self.is_alive or self.is_dying or self.move_speed <= 0.0:
             return
-        goal = np.array([float(x), float(self.pos[1]), float(z)], dtype=np.float32)
-        self.target_pos = goal
+
+        pts = [(float(x), float(z)) for x, z in (waypoints or [])]
+        if not pts:
+            self.path = []
+            self.target_pos = None
+            if manual:
+                self.manual_target_pos = None
+            return
+
+        self.path = pts
+        wx, wz = self.path[0]
+        self.target_pos = np.array([wx, float(self.pos[1]), wz], dtype=np.float32)
+        self._stuck_timer = 0.0
+        self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
+
+        if manual:
+            end_x, end_z = self.path[-1]
+            self.manual_target_pos = np.array([end_x, float(self.pos[1]), end_z], dtype=np.float32)
+
+    def set_move_target(self, x, z, all_entities=None):
+        """Postavlja ciljnu (x, z) tačku i računa A* putanju oko prepreka ako su prosleđeni entiteti."""
+        if not self.is_alive or self.is_dying or self.move_speed <= 0.0:
+            return
+
+        goal_x, goal_z = float(x), float(z)
+        goal = np.array([goal_x, float(self.pos[1]), goal_z], dtype=np.float32)
         self.manual_target_pos = goal.copy()
+        self._stuck_timer = 0.0
+        self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
+
+        if all_entities:
+            from world.pathfinding import GridPathfinder
+
+            pf = GridPathfinder(cell_size=0.5)
+            waypoints = pf.find_path(
+                (float(self.pos[0]), float(self.pos[2])),
+                (goal_x, goal_z),
+                entities=all_entities,
+                mover=self,
+            )
+            self.set_path(waypoints, manual=True)
+        else:
+            self.path = []
+            self.target_pos = goal
 
     def update(self, dt, all_entities=None):
-        """Ažurira nestajanje ako je objekat mrtav, inače pomjera entitet ka trenutnom cilju."""
+        """Ažurira nestajanje ako je objekat mrtav, inače pomjera entitet ka trenutnom waypoint-u/cilju."""
         if not self.is_alive:
             self.start_dying()
             self.update_dying(dt)
             return
 
+        if self.path:
+            wx, wz = self.path[0]
+            self.target_pos = np.array([wx, float(self.pos[1]), wz], dtype=np.float32)
+
         if self.target_pos is None or self.move_speed <= 0.0:
+            self._stuck_timer = 0.0
             return
 
-        # Računanje vektora i rastojanja do cilja u XZ ravni
+        # Računanje vektora i rastojanja do trenutnog waypoint-a ili cilja u XZ ravni
         dx = float(self.target_pos[0] - self.pos[0])
         dz = float(self.target_pos[2] - self.pos[2])
         dist = math.hypot(dx, dz)
         step = self.move_speed * dt
 
-        # Dolazak na cilj: postavi tačnu poziciju i očisti aktivne ciljeve kretanja
         if dist <= step or dist < 1e-4:
             self.pos[0] = self.target_pos[0]
             self.pos[2] = self.target_pos[2]
+            self._stuck_timer = 0.0
+            self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
+
+            # Ako ima još waypoint tačaka na putanji, pređi odmah na sljedeću
+            if self.path:
+                self.path.pop(0)
+                if self.path:
+                    nx, nz = self.path[0]
+                    self.target_pos = np.array([nx, float(self.pos[1]), nz], dtype=np.float32)
+                    return
+
             self.target_pos = None
             self.manual_target_pos = None
             return
 
-        # Normalizovani korak ka cilju
-        self.pos[0] += (dx / dist) * step
-        self.pos[2] += (dz / dist) * step
+        # Ako se jedinica zaglavila uz ivicu i ima još tačaka na putanji, pređi na sljedeći waypoint
+        moved_since_check = math.hypot(
+            float(self.pos[0]) - self._last_stuck_pos[0],
+            float(self.pos[2]) - self._last_stuck_pos[1],
+        )
+        if moved_since_check > 0.05:
+            self._stuck_timer = 0.0
+            self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
+        else:
+            self._stuck_timer += dt
+            if self._stuck_timer >= 0.35 and len(self.path) > 1:
+                self._stuck_timer = 0.0
+                self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
+                self.path.pop(0)
+                nx, nz = self.path[0]
+                self.target_pos = np.array([nx, float(self.pos[1]), nz], dtype=np.float32)
+                return
+
+        dir_x, dir_z = self._compute_steering_direction(dx, dz, dist, all_entities)
+        self.pos[0] += dir_x * step
+        self.pos[2] += dir_z * step
+
+    def _compute_steering_direction(self, dx: float, dz: float, dist_to_goal: float, all_entities):
+        """Vraća normalizovani (dir_x, dir_z) ka cilju uz blagu lokalnu korekciju oko prepreka."""
+        goal_x = dx / dist_to_goal
+        goal_z = dz / dist_to_goal
+
+        if not all_entities:
+            return goal_x, goal_z
+
+        ux = float(self.pos[0])
+        uz = float(self.pos[2])
+        my_rad = 0.5 * math.hypot(float(self.size[0]), float(self.size[2])) * 0.82
+        lookahead = min(dist_to_goal, max(1.4, my_rad * 2.2 + 0.6))
+
+        avoid_x = 0.0
+        avoid_z = 0.0
+        has_obstacle = False
+
+        for other in all_entities:
+            if other is self:
+                continue
+            if not getattr(other, "visible", True):
+                continue
+            if not getattr(other, "is_alive", True) or getattr(other, "is_dying", False):
+                continue
+
+            ox = float(other.pos[0])
+            oz = float(other.pos[2])
+            to_ox = ox - ux
+            to_oz = oz - uz
+
+            # Projekcija prepreke na pravac ka trenutnom waypoint-u / cilju
+            proj = to_ox * goal_x + to_oz * goal_z
+            if proj <= 0.0 or proj > lookahead:
+                continue
+
+            perp_dist = abs(-goal_z * to_ox + goal_x * to_oz)
+            other_rad = 0.5 * math.hypot(float(other.size[0]), float(other.size[2])) * 0.82
+            clearance = my_rad + other_rad + 0.25
+
+            if perp_dist < clearance:
+                has_obstacle = True
+                weight = ((lookahead - proj) / lookahead) * ((clearance - perp_dist) / clearance)
+
+                left_x, left_z = -goal_z, goal_x
+                right_x, right_z = goal_z, -goal_x
+
+                to_goal_x = float(self.target_pos[0]) - ox
+                to_goal_z = float(self.target_pos[2]) - oz
+
+                left_score = left_x * to_goal_x + left_z * to_goal_z
+                right_score = right_x * to_goal_x + right_z * to_goal_z
+
+                if left_score >= right_score:
+                    avoid_x += left_x * weight * 1.4
+                    avoid_z += left_z * weight * 1.4
+                else:
+                    avoid_x += right_x * weight * 1.4
+                    avoid_z += right_z * weight * 1.4
+
+        if not has_obstacle:
+            return goal_x, goal_z
+
+        steer_x = goal_x + avoid_x
+        steer_z = goal_z + avoid_z
+        steer_len = math.hypot(steer_x, steer_z)
+        if steer_len < 1e-5:
+            return -goal_z, goal_x
+
+        return steer_x / steer_len, steer_z / steer_len

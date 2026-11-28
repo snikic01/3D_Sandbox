@@ -66,4 +66,8 @@ class InputHandler:
         elif button == 3:
             for entity in entities:
                 if entity.selected and entity.move_speed > 0.0:
-                    entity.set_move_target(hit_x, hit_z)
+                    if hasattr(entity, "set_move_target"):
+                        try:
+                            entity.set_move_target(hit_x, hit_z, all_entities=entities)
+                        except TypeError:
+                            entity.set_move_target(hit_x, hit_z)
