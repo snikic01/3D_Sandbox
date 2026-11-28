@@ -1,9 +1,10 @@
 import math
 from world.entities import Entity
+from world.projectiles import Projectile
 
 
 class Building(Entity):
-    """Građevina (farma ili turret) sa HP-om, armorom i specifičnom logikom."""
+    """Građevina (farma ili turret) sa HP-om, armorom, prihodom ili automatskim napadom."""
 
     def __init__(
         self,
@@ -16,9 +17,11 @@ class Building(Entity):
         max_hp=None,
         armor=None,
     ):
+        # Podrazumevana boja prema tipu zgrade ako nije prosleđena
         if color is None:
             color = (0.90, 0.45, 0.25) if building_type == "turret" else (0.30, 0.80, 0.50)
 
+        # Različiti početni parametri za odbrambenu kulu (turret) i ekonomsku zgradu (farm)
         if building_type == "turret":
             hp_val = 600.0 if max_hp is None else max_hp
             armor_val = 5.0 if armor is None else armor
@@ -50,29 +53,36 @@ class Building(Entity):
         )
 
     def update(self, dt, all_entities=None):
+        """Ažurira zgradu: pokreće nestajanje ako je uništena, generiše prihod ili ispaljuje metak."""
         if not self.is_alive:
+            self.start_dying()
+            self.update_dying(dt)
             return None
 
         if self.kind == "farm":
+            # Periodično generisanje prihoda na svakih income_interval sekundi
             self._income_timer += dt
             if self._income_timer >= self.income_interval:
                 self._income_timer -= self.income_interval
                 return {"type": "income", "amount": self.income_amount, "team": self.team}
 
         elif self.kind == "turret":
+            # Smanjuj cooldown napada i vrati novokreirani Projectile ako je kula opalila
             self._attack_timer = max(0.0, self._attack_timer - dt)
             self.target = None
             if all_entities:
-                self._update_turret_combat(dt, all_entities)
+                return self._update_turret_combat(dt, all_entities)
 
         return None
 
     def _update_turret_combat(self, dt, all_entities):
+        """Pronalazi najbližeg živog neprijatelja u dometu i ispaljuje projektil kada istekne cooldown."""
         nearest_enemy = None
         nearest_dist = self.attack_range
 
+        # Traži najbližeg živog protivnika različitog tima unutar dometa kule
         for other in all_entities:
-            if other is self or not getattr(other, "is_alive", True):
+            if other is self or not getattr(other, "is_alive", True) or getattr(other, "is_dying", False):
                 continue
             other_team = getattr(other, "team", None)
             if other_team is None or other_team == self.team:
@@ -85,13 +95,29 @@ class Building(Entity):
 
         self.target = nearest_enemy
         if nearest_enemy is None:
-            return
+            return None
 
+        # Okreni nišan kule ka meti u XZ ravni
         dx = float(nearest_enemy.pos[0] - self.pos[0])
         dz = float(nearest_enemy.pos[2] - self.pos[2])
         self.aim_yaw = math.atan2(dx, dz)
 
+        # Kada cooldown istekne, resetuj tajmer i ispali projektil umesto trenutne štete
         if self._attack_timer <= 0.0:
             self._attack_timer = self.attack_cooldown
-            if hasattr(nearest_enemy, "take_damage"):
-                nearest_enemy.take_damage(self.attack_damage)
+            muzzle_pos = (
+                float(self.pos[0]),
+                float(self.pos[1] + self.size[1] * 0.45),
+                float(self.pos[2]),
+            )
+            return Projectile(
+                start_pos=muzzle_pos,
+                target=nearest_enemy,
+                damage=self.attack_damage,
+                speed=18.0,
+                size=(0.24, 0.24, 0.24),
+                color=(1.0, 0.88, 0.25),
+                owner=self,
+            )
+
+        return None

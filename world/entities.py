@@ -1,10 +1,10 @@
 import math
 import numpy as np
-from world.stats import StatsMixin, compute_unit_derived_stats
+from world.stats import StatsMixin
 
 
 class Entity(StatsMixin):
-    """Osnovni objekat u svijetu sa zajedničkim poljima za renderer i kretanje."""
+    """Osnovni objekat u svijetu sa zajedničkim poljima za renderer, kretanje i životni ciklus."""
 
     def __init__(
         self,
@@ -19,7 +19,9 @@ class Entity(StatsMixin):
         team="player",
         max_hp=100.0,
         armor=0.0,
+        death_duration=1.2,
     ):
+        # Osnovni identitet, 3D transformacija i vizuelne karakteristike
         self.name = name
         self.kind = kind
         self.pos = np.array(pos, dtype=np.float32)
@@ -28,131 +30,92 @@ class Entity(StatsMixin):
         self.move_speed = float(move_speed)
         self.team = team
 
+        # Selekcija, gradnja i ciljevi kretanja (target_pos = trenutni cilj, manual_target_pos = ručna komanda)
         self.selectable = selectable
         self.can_build = can_build
         self.selected = False
         self.target_pos = None
+        self.manual_target_pos = None
+
+        # Stanje animacije umiranja i nestajanja nakon pada HP-a na 0
+        self.is_dying = False
+        self.death_timer = 0.0
+        self.death_duration = float(death_duration)
+        self.visible = True
+
+        # Inicijalizacija HP-a i armora preko StatsMixin-a
         self.init_stats(max_hp=max_hp, armor=armor)
 
-    def set_move_target(self, x, z):
-        if not self.is_alive or self.move_speed <= 0.0:
+    @property
+    def is_selectable(self) -> bool:
+        """Entitet može biti selektovan samo dok je živ, nije u fazi nestajanja i vidljiv je."""
+        return self.selectable and self.is_alive and not self.is_dying and self.visible
+
+    @property
+    def is_finished(self) -> bool:
+        """Označava da je animacija nestajanja završena i da se entitet može ukloniti iz svijeta."""
+        return (not self.is_alive) and (not self.visible)
+
+    def start_dying(self):
+        """Pokreće fazu umiranja: uklanja selekciju i zaustavlja dalje kretanje."""
+        if self.is_dying:
             return
-        self.target_pos = np.array([float(x), float(self.pos[1]), float(z)], dtype=np.float32)
+        self.is_dying = True
+        self.death_timer = 0.0
+        self.selected = False
+        self.target_pos = None
+        self.manual_target_pos = None
+
+    def update_dying(self, dt: float):
+        """Postepeno spušta entitet u podlogu i smanjuje ga dok potpuno ne nestane."""
+        if not self.visible:
+            return
+
+        self.death_timer += dt
+        progress = min(1.0, self.death_timer / max(0.01, self.death_duration))
+
+        # Lagano tonjenje i smanjivanje dimenzija tokom faze nestajanja
+        self.pos[1] -= 0.8 * dt
+        shrink = max(0.0, 1.0 - 1.2 * dt)
+        self.size[0] = max(0.02, self.size[0] * shrink)
+        self.size[1] = max(0.02, self.size[1] * shrink)
+        self.size[2] = max(0.02, self.size[2] * shrink)
+
+        if progress >= 1.0:
+            self.visible = False
+
+    def set_move_target(self, x, z):
+        """Postavlja ručnu ciljnu (x, z) tačku kretanja koja ima prioritet nad auto-combat AI-jem."""
+        if not self.is_alive or self.is_dying or self.move_speed <= 0.0:
+            return
+        goal = np.array([float(x), float(self.pos[1]), float(z)], dtype=np.float32)
+        self.target_pos = goal
+        self.manual_target_pos = goal.copy()
 
     def update(self, dt, all_entities=None):
-        if not self.is_alive or self.target_pos is None or self.move_speed <= 0.0:
+        """Ažurira nestajanje ako je objekat mrtav, inače pomjera entitet ka trenutnom cilju."""
+        if not self.is_alive:
+            self.start_dying()
+            self.update_dying(dt)
             return
 
+        if self.target_pos is None or self.move_speed <= 0.0:
+            return
+
+        # Računanje vektora i rastojanja do cilja u XZ ravni
         dx = float(self.target_pos[0] - self.pos[0])
         dz = float(self.target_pos[2] - self.pos[2])
         dist = math.hypot(dx, dz)
         step = self.move_speed * dt
 
+        # Dolazak na cilj: postavi tačnu poziciju i očisti aktivne ciljeve kretanja
         if dist <= step or dist < 1e-4:
             self.pos[0] = self.target_pos[0]
             self.pos[2] = self.target_pos[2]
             self.target_pos = None
+            self.manual_target_pos = None
             return
 
+        # Normalizovani korak ka cilju
         self.pos[0] += (dx / dist) * step
         self.pos[2] += (dz / dist) * step
-
-
-class Unit(Entity):
-    """Jedinica sa WC3 atributima (STR, AGI, INT)."""
-
-    def __init__(
-        self,
-        name="Unit",
-        kind="unit",
-        pos=(0.0, 0.5, 0.0),
-        size=(1.0, 1.0, 1.0),
-        color=(0.8, 0.8, 0.8),
-        move_speed=4.0,
-        selectable=True,
-        can_build=False,
-        team="player",
-        strength=15,
-        agility=15,
-        intelligence=15,
-        primary_attr="str",
-        base_hp=150.0,
-        base_damage=15.0,
-        base_armor=0.0,
-    ):
-        self.strength = int(strength)
-        self.agility = int(agility)
-        self.intelligence = int(intelligence)
-        self.primary_attr = primary_attr
-        self.base_hp = float(base_hp)
-        self.base_damage = float(base_damage)
-        self.base_armor = float(base_armor)
-
-        stats = compute_unit_derived_stats(
-            self.strength, self.agility, self.intelligence,
-            self.primary_attr, self.base_hp, self.base_damage, self.base_armor
-        )
-        super().__init__(
-            name=name, kind=kind, pos=pos, size=size, color=color,
-            move_speed=move_speed, selectable=selectable, can_build=can_build,
-            team=team, max_hp=stats["max_hp"], armor=stats["armor"],
-        )
-        self.recalculate_stats(full_restore=True)
-
-    def recalculate_stats(self, full_restore: bool = False):
-        prev_max_hp = getattr(self, "max_hp", self.base_hp)
-        stats = compute_unit_derived_stats(
-            self.strength, self.agility, self.intelligence,
-            self.primary_attr, self.base_hp, self.base_damage, self.base_armor
-        )
-        self.max_hp = stats["max_hp"]
-        self.hp_regen = stats["hp_regen"]
-        self.armor = stats["armor"]
-        self.max_mana = stats["max_mana"]
-        self.mana_regen = stats["mana_regen"]
-        self.attack_damage = stats["attack_damage"]
-
-        if full_restore or not hasattr(self, "hp"):
-            self.hp = self.max_hp
-            self.mana = self.max_mana
-        else:
-            ratio = (self.hp / prev_max_hp) if prev_max_hp > 0.0 else 1.0
-            self.hp = min(self.max_hp, self.max_hp * ratio)
-            self.mana = min(self.max_mana, self.mana)
-
-    def update(self, dt, all_entities=None):
-        if not self.is_alive:
-            return
-        self.hp = min(self.max_hp, self.hp + self.hp_regen * dt)
-        self.mana = min(self.max_mana, self.mana + self.mana_regen * dt)
-        super().update(dt, all_entities=all_entities)
-
-
-class Hero(Unit):
-    def __init__(self, name="Heroj", pos=(0.0, 0.5, 0.0), strength=22, agility=16, intelligence=16, primary_attr="str", team="player"):
-        super().__init__(
-            name=name, kind="hero", pos=pos, size=(1.0, 1.0, 1.0), color=(0.95, 0.75, 0.15),
-            move_speed=5.5, selectable=True, can_build=True, team=team,
-            strength=strength, agility=agility, intelligence=intelligence,
-            primary_attr=primary_attr, base_hp=200.0, base_damage=22.0, base_armor=1.0,
-        )
-
-
-class Creep(Unit):
-    def __init__(self, name="Creep", pos=(-2.0, 0.4, 2.0), strength=12, agility=10, intelligence=6, primary_attr="str", team="neutral"):
-        super().__init__(
-            name=name, kind="creep", pos=pos, size=(0.8, 0.8, 0.8), color=(0.85, 0.25, 0.35),
-            move_speed=3.5, selectable=True, can_build=False, team=team,
-            strength=strength, agility=agility, intelligence=intelligence,
-            primary_attr=primary_attr, base_hp=100.0, base_damage=12.0, base_armor=0.0,
-        )
-
-
-def create_initial_entities():
-    from world.buildings import Building
-    return [
-        Hero(name="Heroj 1", pos=(0.0, 0.5, 0.0)),
-        Creep(name="Creep 1", pos=(-2.0, 0.4, 2.0)),
-        Building(name="Farma 1", building_type="farm", pos=(-3.0, 0.75, -2.0), size=(1.5, 1.5, 1.5)),
-        Building(name="Turret 1", building_type="turret", pos=(3.0, 1.0, -3.0), size=(2.0, 2.0, 2.0)),
-    ]
