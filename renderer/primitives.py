@@ -1,15 +1,74 @@
 import math
+
+import math
+
 from OpenGL.GL import (
+    GL_BLEND,
     GL_LINE_LOOP,
     GL_LINES,
+    GL_ONE_MINUS_SRC_ALPHA,
     GL_QUADS,
+    GL_SRC_ALPHA,
     glBegin,
+    glBlendFunc,
     glColor3f,
+    glColor4f,
+    glDepthMask,
+    glDisable,
+    glEnable,
     glEnd,
     glVertex3f,
     glVertex3fv,
 )
 # Niskonivojske funkcije za iscrtavanje osnovnih 3D oblika pomoću PyOpenGL-a.
+
+def draw_ghost_building(x, z, size=(1.5, 1.5, 1.5), color=(0.30, 0.80, 0.50), alpha=0.45):
+    """Crta providni 3D prikaz zgrade na podlozi (y = 0) ispod kursora."""
+    sx, sy, sz = size
+    cx, cy, cz = x, sy * 0.5, z
+    hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+
+    glEnable(GL_BLEND)
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+    glDepthMask(False)
+
+    glBegin(GL_QUADS)
+    glColor4f(color[0], color[1], color[2], alpha)
+
+    # Prednja (+Z) i zadnja (-Z) strana
+    glVertex3f(cx - hx, cy - hy, cz + hz)
+    glVertex3f(cx + hx, cy - hy, cz + hz)
+    glVertex3f(cx + hx, cy + hy, cz + hz)
+    glVertex3f(cx - hx, cy + hy, cz + hz)
+
+    glVertex3f(cx + hx, cy - hy, cz - hz)
+    glVertex3f(cx - hx, cy - hy, cz - hz)
+    glVertex3f(cx - hx, cy + hy, cz - hz)
+    glVertex3f(cx + hx, cy + hy, cz - hz)
+
+    # Leva (-X) i desna (+X) strana
+    glVertex3f(cx - hx, cy - hy, cz - hz)
+    glVertex3f(cx - hx, cy - hy, cz + hz)
+    glVertex3f(cx - hx, cy + hy, cz + hz)
+    glVertex3f(cx - hx, cy + hy, cz - hz)
+
+    glVertex3f(cx + hx, cy - hy, cz + hz)
+    glVertex3f(cx + hx, cy - hy, cz - hz)
+    glVertex3f(cx + hx, cy + hy, cz - hz)
+    glVertex3f(cx + hx, cy + hy, cz + hz)
+
+    # Gornja (+Y) strana
+    glVertex3f(cx - hx, cy + hy, cz + hz)
+    glVertex3f(cx + hx, cy + hy, cz + hz)
+    glVertex3f(cx + hx, cy + hy, cz - hz)
+    glVertex3f(cx - hx, cy + hy, cz - hz)
+    glEnd()
+
+    glDepthMask(True)
+    glDisable(GL_BLEND)
+
+    # Kontura na podlozi da lakše proceniš tačnu poziciju
+    draw_selection_ring(x, z, radius=max(sx, sz) * 0.65, y=0.03, color=color)
 
 def draw_selection_ring(center_x, center_z, radius=1.0, y=0.02, segments=32, color=(0.2, 0.95, 0.4)):
     """Crta prsten na podlozi oko selektovanog entiteta."""
@@ -71,3 +130,4 @@ def draw_cube(center=(0.0, 0.0, 0.0), size=(1.0, 1.0, 1.0), color=(0.2, 0.6, 0.9
         for idx in face:
             glVertex3fv(vertices[idx])
     glEnd()
+    
