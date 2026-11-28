@@ -1,7 +1,7 @@
 from pygame.locals import K_f, K_t
 from core.picking import screen_to_ground_xz
 from renderer.primitives import draw_ghost_building
-from world.entities import Building
+from world.buildings import Building
 
 
 class BuildController:
