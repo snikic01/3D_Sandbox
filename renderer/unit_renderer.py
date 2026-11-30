@@ -2,16 +2,23 @@ import math
 import time
 from OpenGL.GL import (
     GL_BLEND,
+    GL_COMPILE,
     GL_ONE_MINUS_SRC_ALPHA,
     GL_QUADS,
     GL_SRC_ALPHA,
     GL_TRIANGLE_FAN,
     glBegin,
     glBlendFunc,
+    glCallList,
     glColor4f,
+    glDeleteLists,
     glDisable,
     glEnable,
     glEnd,
+    glEndList,
+    glGenLists,
+    glGetIntegerv,
+    glNewList,
     glPopMatrix,
     glPushMatrix,
     glRotatef,
@@ -19,6 +26,35 @@ from OpenGL.GL import (
     glTranslatef,
     glVertex3f,
 )
+
+try:
+    from OpenGL.GL import GL_LIST_INDEX
+except ImportError:
+    GL_LIST_INDEX = 0x0B33
+
+_CYL_CACHE: dict[tuple, int] = {}
+_STATIC_BODY_CACHE: dict[tuple, int] = {}
+
+
+def _is_compiling_list() -> bool:
+    """Proverava da li je trenutno u toku kompajliranje bilo koje OpenGL display liste."""
+    try:
+        active_list = glGetIntegerv(GL_LIST_INDEX)
+        return bool(active_list and int(active_list) != 0)
+    except Exception:
+        return False
+
+
+def clear_unit_cache():
+    for dl in _CYL_CACHE.values():
+        if dl:
+            glDeleteLists(dl, 1)
+    _CYL_CACHE.clear()
+
+    for dl in _STATIC_BODY_CACHE.values():
+        if dl:
+            glDeleteLists(dl, 1)
+    _STATIC_BODY_CACHE.clear()
 
 
 def _rgba(color, alpha=1.0, tint=None, tint_strength=0.0):
@@ -70,9 +106,8 @@ def _draw_box(offset, scale, rgba, rot_deg=(0.0, 0.0, 0.0)):
     glPopMatrix()
 
 
-def _draw_cylinder(radius, height, rgba, segments=14, axis="y"):
-    """Jednostavni cilindar sa gornjim poklopcem."""
-    glPushMatrix()
+def _emit_cylinder_geometry(radius, height, rgba, segments=10, axis="y"):
+    """Emituje geometriju cilindra sa gornjim poklopcem."""
     if axis == "z":
         glRotatef(90.0, 1.0, 0.0, 0.0)
     elif axis == "x":
@@ -102,14 +137,69 @@ def _draw_cylinder(radius, height, rgba, segments=14, axis="y"):
         ang = (2.0 * math.pi * i) / segments
         glVertex3f(math.cos(ang) * radius, half_h, math.sin(ang) * radius)
     glEnd()
+
+
+def _draw_cylinder(radius, height, rgba, segments=10, axis="y"):
+    """Cilindar sa gornjim poklopcem (koristi display listu samo kad nije u toku kompilacija druge liste)."""
+    glPushMatrix()
+    if _is_compiling_list():
+        _emit_cylinder_geometry(radius, height, rgba, segments=segments, axis=axis)
+    else:
+        key = (
+            round(float(radius), 4),
+            round(float(height), 4),
+            int(segments),
+            str(axis),
+            round(rgba[0], 3),
+            round(rgba[1], 3),
+            round(rgba[2], 3),
+            round(rgba[3], 3),
+        )
+        dl = _CYL_CACHE.get(key)
+        if dl is None:
+            dl = glGenLists(1)
+            glNewList(dl, GL_COMPILE)
+            _emit_cylinder_geometry(radius, height, rgba, segments=segments, axis=axis)
+            glEndList()
+            _CYL_CACHE[key] = dl
+        glCallList(dl)
     glPopMatrix()
+
+
+def _render_hero_static_torso(armor_rgba, dark_cloth_rgba, metal_rgba, rust_rgba, visor_rgba):
+    """Statični trup, ruksak, naramenice i glava heroja u lokalnim koordinatama."""
+    _draw_box((0.0, 0.41, 0.0), (0.46, 0.07, 0.28), metal_rgba)
+    _draw_box((0.0, 0.60, 0.0), (0.44, 0.34, 0.26), dark_cloth_rgba)
+    _draw_box((0.0, 0.62, 0.03), (0.40, 0.26, 0.24), armor_rgba)
+
+    _draw_box((0.0, 0.62, -0.19), (0.34, 0.28, 0.14), rust_rgba)
+    glPushMatrix()
+    glTranslatef(0.21, 0.63, -0.16)
+    _draw_cylinder(0.055, 0.22, metal_rgba, segments=10, axis="y")
+    glPopMatrix()
+
+    _draw_box((-0.28, 0.75, 0.0), (0.16, 0.12, 0.28), armor_rgba, rot_deg=(0.0, 0.0, 14.0))
+    _draw_box((0.28, 0.75, 0.0), (0.16, 0.12, 0.28), armor_rgba, rot_deg=(0.0, 0.0, -14.0))
+
+    _draw_box((0.0, 0.90, 0.02), (0.28, 0.26, 0.28), armor_rgba)
+    _draw_box((0.0, 0.91, 0.155), (0.22, 0.07, 0.03), visor_rgba)
+
+
+def _render_creep_static_torso(skin_rgba, flesh_rgba, rot_rgba, eye_rgba):
+    """Statični pognuti trup i glava creep-a u lokalnim koordinatama oko (0, 0.52, 0.03)."""
+    _draw_box((0.0, 0.0, 0.0), (0.38, 0.36, 0.24), flesh_rgba)
+    _draw_box((0.0, 0.03, 0.04), (0.32, 0.24, 0.20), skin_rgba)
+    _draw_box((-0.06, 0.08, -0.12), (0.14, 0.14, 0.08), rot_rgba)
+
+    _draw_box((0.0, 0.28, 0.10), (0.25, 0.23, 0.24), flesh_rgba)
+    _draw_box((-0.06, 0.30, 0.225), (0.05, 0.04, 0.02), eye_rgba)
+    _draw_box((0.06, 0.30, 0.225), (0.05, 0.04, 0.02), eye_rgba)
 
 
 def _infer_facing_yaw(entity):
     """Određuje ugao rotacije oko Y ose (u radijanima): prvo kretanje, pa aktivna meta u borbi."""
     pos = getattr(entity, "pos", None)
 
-    # 1. Ako jedinica ima stvarnu brzinu kretanja, gledaj u pravcu kretanja
     vel = getattr(entity, "vel", None)
     if vel is not None and len(vel) >= 3:
         vx, vz = float(vel[0]), float(vel[2])
@@ -118,7 +208,6 @@ def _infer_facing_yaw(entity):
             entity.yaw = yaw
             return yaw
 
-    # 2. Ako jedinica ima zadatu ciljnu tačku kretanja i još nije stigla, gledaj ka toj tački
     for attr in ("manual_target_pos", "target_pos"):
         tpos = getattr(entity, attr, None)
         if tpos is not None and pos is not None and len(tpos) >= 3 and len(pos) >= 3:
@@ -129,7 +218,6 @@ def _infer_facing_yaw(entity):
                 entity.yaw = yaw
                 return yaw
 
-    # 3. Kada jedinica stoji, ako ima živu aktivnu metu napada, okreni se ka njoj
     target_entity = getattr(entity, "current_target", None)
     if target_entity is not None and pos is not None and len(pos) >= 3:
         alive = getattr(target_entity, "is_alive", True) and not getattr(target_entity, "is_dying", False)
@@ -144,6 +232,7 @@ def _infer_facing_yaw(entity):
                 return yaw
 
     return float(getattr(entity, "yaw", 0.0))
+
 
 def _motion_phase(entity):
     """Vraća (walk_phase, attack_swing) za animaciju hoda i napada."""
@@ -198,38 +287,32 @@ def draw_portable_hero(entity, alpha=1.0, tint=None, tint_strength=0.0):
     glScalef(uniform_scale, uniform_scale * (sy / max(0.5, uniform_scale)), uniform_scale)
 
     bob = abs(walk) * 0.035
-
-    # Noge i čizme
     leg_swing = walk * 26.0
+
     _draw_box((-0.14, 0.20 + bob, 0.0), (0.14, 0.40, 0.16), dark_cloth_rgba, rot_deg=(leg_swing, 0.0, 0.0))
     _draw_box((0.14, 0.20 + bob, 0.0), (0.14, 0.40, 0.16), dark_cloth_rgba, rot_deg=(-leg_swing, 0.0, 0.0))
     _draw_box((-0.14, 0.04 + bob, 0.03), (0.15, 0.08, 0.22), rust_rgba, rot_deg=(leg_swing, 0.0, 0.0))
     _draw_box((0.14, 0.04 + bob, 0.03), (0.15, 0.08, 0.22), rust_rgba, rot_deg=(-leg_swing, 0.0, 0.0))
 
-    # Pojas i oklopni trup
-    _draw_box((0.0, 0.41 + bob, 0.0), (0.46, 0.07, 0.28), metal_rgba)
-    _draw_box((0.0, 0.60 + bob, 0.0), (0.44, 0.34, 0.26), dark_cloth_rgba)
-    _draw_box((0.0, 0.62 + bob, 0.03), (0.40, 0.26, 0.24), armor_rgba)
-
-    # Ruksak i kanister na leđima (-Z)
-    _draw_box((0.0, 0.62 + bob, -0.19), (0.34, 0.28, 0.14), rust_rgba)
+    can_cache = not use_blend and (tint is None or tint_strength <= 0.0) and not _is_compiling_list()
     glPushMatrix()
-    glTranslatef(0.21, 0.63 + bob, -0.16)
-    _draw_cylinder(0.055, 0.22, metal_rgba, segments=12, axis="y")
+    glTranslatef(0.0, bob, 0.0)
+    if can_cache:
+        key = ("hero", round(float(base[0]), 4), round(float(base[1]), 4), round(float(base[2]), 4))
+        dl = _STATIC_BODY_CACHE.get(key)
+        if dl is None:
+            dl = glGenLists(1)
+            glNewList(dl, GL_COMPILE)
+            _render_hero_static_torso(armor_rgba, dark_cloth_rgba, metal_rgba, rust_rgba, visor_rgba)
+            glEndList()
+            _STATIC_BODY_CACHE[key] = dl
+        glCallList(dl)
+    else:
+        _render_hero_static_torso(armor_rgba, dark_cloth_rgba, metal_rgba, rust_rgba, visor_rgba)
     glPopMatrix()
 
-    # Naramenice
-    _draw_box((-0.28, 0.75 + bob, 0.0), (0.16, 0.12, 0.28), armor_rgba, rot_deg=(0.0, 0.0, 14.0))
-    _draw_box((0.28, 0.75 + bob, 0.0), (0.16, 0.12, 0.28), armor_rgba, rot_deg=(0.0, 0.0, -14.0))
-
-    # Kaciga i vizir (+Z je napred)
-    _draw_box((0.0, 0.90 + bob, 0.02), (0.28, 0.26, 0.28), armor_rgba)
-    _draw_box((0.0, 0.91 + bob, 0.155), (0.22, 0.07, 0.03), visor_rgba)
-
-    # Leva ruka
     _draw_box((-0.29, 0.58 + bob, 0.04), (0.12, 0.32, 0.13), dark_cloth_rgba, rot_deg=(-leg_swing * 0.7, 0.0, 0.0))
 
-    # Desna ruka i oružje sa zamahom pri napadu
     arm_pitch = -35.0 - swing * 65.0 + leg_swing * 0.5
     glPushMatrix()
     glTranslatef(0.29, 0.62 + bob, 0.02)
@@ -278,25 +361,27 @@ def draw_portable_creep(entity, alpha=1.0, tint=None, tint_strength=0.0):
     shamble = walk * 24.0
     hunch = 18.0 + swing * 18.0
 
-    # Noge u blagom šepanju
     _draw_box((-0.13, 0.18, 0.0), (0.12, 0.36, 0.14), rot_rgba, rot_deg=(shamble, 0.0, 0.0))
     _draw_box((0.13, 0.18, 0.0), (0.12, 0.36, 0.14), rot_rgba, rot_deg=(-shamble, 0.0, 0.0))
 
-    # Pognuti trup napred (+Z)
     glPushMatrix()
     glTranslatef(0.0, 0.52, 0.03)
     glRotatef(hunch, 1.0, 0.0, 0.0)
 
-    _draw_box((0.0, 0.0, 0.0), (0.38, 0.36, 0.24), flesh_rgba)
-    _draw_box((0.0, 0.03, 0.04), (0.32, 0.24, 0.20), skin_rgba)
-    _draw_box((-0.06, 0.08, -0.12), (0.14, 0.14, 0.08), rot_rgba)
+    can_cache = not use_blend and (tint is None or tint_strength <= 0.0) and not _is_compiling_list()
+    if can_cache:
+        key = ("creep", round(float(base[0]), 4), round(float(base[1]), 4), round(float(base[2]), 4))
+        dl = _STATIC_BODY_CACHE.get(key)
+        if dl is None:
+            dl = glGenLists(1)
+            glNewList(dl, GL_COMPILE)
+            _render_creep_static_torso(skin_rgba, flesh_rgba, rot_rgba, eye_rgba)
+            glEndList()
+            _STATIC_BODY_CACHE[key] = dl
+        glCallList(dl)
+    else:
+        _render_creep_static_torso(skin_rgba, flesh_rgba, rot_rgba, eye_rgba)
 
-    # Glava nagnuta napred sa svetlećim očima
-    _draw_box((0.0, 0.28, 0.10), (0.25, 0.23, 0.24), flesh_rgba)
-    _draw_box((-0.06, 0.30, 0.225), (0.05, 0.04, 0.02), eye_rgba)
-    _draw_box((0.06, 0.30, 0.225), (0.05, 0.04, 0.02), eye_rgba)
-
-    # Duge ruke sa kandžama ispružene ka meti
     left_reach = -58.0 - swing * 42.0 - shamble * 0.4
     right_reach = -58.0 - swing * 55.0 + shamble * 0.4
 
