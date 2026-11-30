@@ -127,6 +127,9 @@ def main():
 
         # --- MAP EDITOR ("editor") ---
         if mode == "editor":
+            pending_editor_clicks = []
+            pending_delete_at_cursor = False
+
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
@@ -216,25 +219,12 @@ def main():
                         mode = "playing"
                         break
                     elif event.key in (pygame.K_DELETE, pygame.K_BACKSPACE):
-                        mx, my = pygame.mouse.get_pos()
-                        render_scene(camera, editor.entities, width, height, projectiles=[])
-                        hit = editor.screen_to_ground_xz(mx, my, height)
-                        if hit is not None:
-                            editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
+                        pending_delete_at_cursor = True
 
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
                     if editor_ui.is_point_over_ui(event.pos):
                         continue
-                    render_scene(camera, editor.entities, width, height, projectiles=[])
-                    hit = editor.screen_to_ground_xz(event.pos[0], event.pos[1], height)
-                    if hit is not None:
-                        if event.button == 1:
-                            if editor_ui.erase_mode:
-                                editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
-                            else:
-                                editor.place_entity_at(hit[0], hit[1])
-                        elif event.button == 3:
-                            editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
+                    pending_editor_clicks.append((event.pos[0], event.pos[1], event.button))
 
             if not running or mode != "editor":
                 continue
@@ -243,10 +233,13 @@ def main():
                 keys = pygame.key.get_pressed()
                 camera.update(keys, dt, width, height, enable_edge_pan=True)
 
-            render_scene(camera, editor.entities, width, height, projectiles=[])
+            # Jedan prolaz kroz scenu postavlja matricu kamere potrebnu za gluUnProject
             mx, my = pygame.mouse.get_pos()
             editor_preview = None
-            if not editor_ui.is_point_over_ui((mx, my)) and not editor_ui.confirm_exit_unsaved:
+            over_ui = editor_ui.is_point_over_ui((mx, my)) or editor_ui.confirm_exit_unsaved
+            if not over_ui:
+                # Prvo primeni kameru da bi modelview/projection matrice bile sveže
+                camera.apply_view(width, height)
                 hit = editor.screen_to_ground_xz(mx, my, height)
                 if hit is not None and hasattr(editor, "build_ghost_preview"):
                     editor_preview = editor.build_ghost_preview(
@@ -254,8 +247,34 @@ def main():
                         hit[1],
                         erase_mode=editor_ui.erase_mode,
                     )
-            if editor_preview is not None:
-                render_scene(camera, editor.entities, width, height, projectiles=[], build_preview=editor_preview)
+
+            if pending_delete_at_cursor and not over_ui:
+                camera.apply_view(width, height)
+                hit = editor.screen_to_ground_xz(mx, my, height)
+                if hit is not None:
+                    editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
+
+            if pending_editor_clicks:
+                camera.apply_view(width, height)
+                for cx, cy, btn in pending_editor_clicks:
+                    hit = editor.screen_to_ground_xz(cx, cy, height)
+                    if hit is not None:
+                        if btn == 1:
+                            if editor_ui.erase_mode:
+                                editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
+                            else:
+                                editor.place_entity_at(hit[0], hit[1])
+                        elif btn == 3:
+                            editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
+
+            render_scene(
+                camera,
+                editor.entities,
+                width,
+                height,
+                projectiles=[],
+                build_preview=editor_preview,
+            )
 
             editor_ui.render(width, height, editor)
             pygame.display.set_caption(
