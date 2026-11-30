@@ -463,7 +463,6 @@ def main():
                 entity.update(dt, all_entities=entities)
 
         resolve_collisions(entities)
-        input_handler.process_world_clicks(entities, height, terrain=terrain)
 
         if projectiles:
             next_projectiles = []
@@ -480,6 +479,7 @@ def main():
 
         t1 = time.perf_counter()
         render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
+        input_handler.process_world_clicks(entities, height, terrain=terrain)
         selected_entity = _find_selected_entity(entities)
         mx, my = pygame.mouse.get_pos()
         builder.draw_preview(
