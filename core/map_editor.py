@@ -6,9 +6,8 @@ from typing import Any
 from OpenGL.GL import GL_MODELVIEW_MATRIX, GL_PROJECTION_MATRIX, GL_VIEWPORT, glGetDoublev, glGetIntegerv
 from OpenGL.GLU import gluUnProject
 
+from world.buildings import Building, _default_wall_size
 from world.doodads import DEFAULT_DOODAD_ID, DOODAD_IDS, create_doodad_entity, get_doodad_spec
-
-from world.buildings import Building
 from world.factions import SLOT_IDS, get_slot_spec
 from world.map_io import default_map_data, load_map, save_map
 from world.spawner import (
@@ -17,9 +16,9 @@ from world.spawner import (
     entities_to_map_records,
     spawn_entities_from_map,
 )
-from world.units import Creep, Hero
+from world.units import Creep, Hero, create_gate
 
-EDITOR_TOOLS = ("farm", "turret", "creep", "hero")
+EDITOR_TOOLS = ("farm", "turret", "wall", "gate", "creep", "hero")
 
 
 class MapEditorSession:
@@ -29,6 +28,7 @@ class MapEditorSession:
         self.maps_dir = Path(maps_dir)
         self.tool: str = "farm"
         self.doodad_id: str = DEFAULT_DOODAD_ID
+        self.wall_orientation: str = "horizontal"
         self.slot_id: str = "p1"
         self.team: int = get_slot_spec(self.slot_id).default_team
         self.snap_step: float = 1.0
@@ -37,7 +37,7 @@ class MapEditorSession:
         self.entities: list[Any] = []
         self.status_message: str = ""
         self.is_dirty: bool = False
-        self._counters = {"farm": 0, "turret": 0, "creep": 0, "hero": 0}
+        self._counters = {"farm": 0, "turret": 0, "wall": 0, "gate": 0, "creep": 0, "hero": 0}
 
     def _sync_slot_state(self):
         spec = get_slot_spec(self.slot_id)
@@ -61,9 +61,13 @@ class MapEditorSession:
         spec = get_slot_spec(self.slot_id)
         self.status_message = f"Slot: {spec.label} (Team {spec.default_team})"
 
-    # Alias da stari pozivi toggle_team() i dalje rade
     def toggle_team(self):
         self.cycle_slot(step=1)
+
+    def toggle_wall_orientation(self) -> str:
+        self.wall_orientation = "vertical" if self.wall_orientation == "horizontal" else "horizontal"
+        self.status_message = f"Orijentacija zida/kapije: {self.wall_orientation}"
+        return self.wall_orientation
 
     def new_map(self, name: str = "Custom Map", filename: str = "custom_map.rtsmap"):
         """Resetuje editor na novu mapu sa podrazumevanim entitetima."""
@@ -85,11 +89,16 @@ class MapEditorSession:
         self.status_message = f"Učitano: {p.name}"
 
     def _recount_names(self):
-        counts = {"farm": 0, "turret": 0, "creep": 0, "hero": 0}
+        counts = {"farm": 0, "turret": 0, "wall": 0, "gate": 0, "creep": 0, "hero": 0}
         for ent in self.entities:
             if isinstance(ent, Building):
                 b_type = getattr(ent, "building_type", "farm")
-                if b_type in counts:
+                if b_type == "wall":
+                    if getattr(ent, "is_gate", False):
+                        counts["gate"] += 1
+                    else:
+                        counts["wall"] += 1
+                elif b_type in counts:
                     counts[b_type] += 1
             elif isinstance(ent, Hero):
                 counts["hero"] += 1
@@ -98,8 +107,11 @@ class MapEditorSession:
         self._counters = counts
 
     def cycle_tool(self):
-        idx = EDITOR_TOOLS.index(self.tool)
-        self.tool = EDITOR_TOOLS[(idx + 1) % len(EDITOR_TOOLS)]
+        if self.tool in EDITOR_TOOLS:
+            idx = EDITOR_TOOLS.index(self.tool)
+            self.tool = EDITOR_TOOLS[(idx + 1) % len(EDITOR_TOOLS)]
+        else:
+            self.tool = EDITOR_TOOLS[0]
         self.status_message = f"Alat: {self.tool}"
 
     def snap_value(self, val: float) -> float:
@@ -138,6 +150,31 @@ class MapEditorSession:
                 size=size,
                 color=spec.color_rgb,
                 team=spec.default_team,
+            )
+        elif self.tool == "wall":
+            size = _default_wall_size(self.wall_orientation)
+            wall_y = size[1] * 0.5
+            ent = Building(
+                name=f"Zid {num}",
+                building_type="wall",
+                pos=(x, wall_y, z),
+                size=size,
+                color=(0.31, 0.32, 0.35),
+                team=spec.default_team,
+                orientation=self.wall_orientation,
+                is_gate=False,
+                is_open=False,
+            )
+        elif self.tool == "gate":
+            size = _default_wall_size(self.wall_orientation)
+            gate_y = size[1] * 0.5
+            ent = create_gate(
+                name=f"Kapija {num}",
+                pos=(x, gate_y, z),
+                orientation=self.wall_orientation,
+                team=spec.default_team,
+                color=(0.29, 0.30, 0.33),
+                is_open=False,
             )
         elif self.tool == "hero":
             ent = Hero(name=f"Heroj {num}", pos=(x, y, z))

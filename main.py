@@ -171,16 +171,31 @@ def main():
                             break
                     elif event.key == pygame.K_1:
                         editor_ui.erase_mode = False
+                        editor_ui.active_tab = "units_buildings"
                         editor.tool = "farm"
                     elif event.key == pygame.K_2:
                         editor_ui.erase_mode = False
+                        editor_ui.active_tab = "units_buildings"
                         editor.tool = "turret"
                     elif event.key == pygame.K_3:
                         editor_ui.erase_mode = False
+                        editor_ui.active_tab = "units_buildings"
                         editor.tool = "creep"
                     elif event.key == pygame.K_4:
                         editor_ui.erase_mode = False
+                        editor_ui.active_tab = "units_buildings"
                         editor.tool = "hero"
+                    elif event.key == pygame.K_5:
+                        editor_ui.erase_mode = False
+                        editor_ui.active_tab = "units_buildings"
+                        editor.tool = "wall"
+                    elif event.key == pygame.K_6:
+                        editor_ui.erase_mode = False
+                        editor_ui.active_tab = "units_buildings"
+                        editor.tool = "gate"
+                    elif event.key in (pygame.K_r, pygame.K_v):
+                        if hasattr(editor, "toggle_wall_orientation"):
+                            editor.toggle_wall_orientation()
                     elif event.key == pygame.K_TAB:
                         editor_ui.erase_mode = False
                         editor.cycle_tool()

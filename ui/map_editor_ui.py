@@ -137,24 +137,32 @@ class MapEditorUI:
         self._buttons.append((snap_rect, "cycle_snap"))
         self._draw_btn(surf, snap_rect, snap_label, mouse_pos)
 
+        orient = getattr(editor, "wall_orientation", "horizontal")
+        orient_label = "Dir: Vert [R]" if orient == "vertical" else "Dir: Horiz [R]"
+        orient_rect = pygame.Rect(250, y_pos, 122, 30)
+        self._buttons.append((orient_rect, "toggle_wall_orientation"))
+        self._draw_btn(surf, orient_rect, orient_label, mouse_pos)
+
     def _draw_units_buildings_tab(self, surf, content_y: int, editor, mouse_pos: tuple[int, int]):
         tools = (
             ("farm", "1. Farm"),
             ("turret", "2. Turret"),
             ("creep", "3. Creep"),
             ("hero", "4. Hero"),
+            ("wall", "5. Wall"),
+            ("gate", "6. Gate"),
         )
         x_cur = 12
-        btn_w, btn_h = 104, 30
+        btn_w, btn_h = 92, 30
         for tool_key, label in tools:
             r = pygame.Rect(x_cur, content_y, btn_w, btn_h)
             self._buttons.append((r, f"tool:{tool_key}"))
             is_act = (not self.erase_mode) and (editor.tool == tool_key)
             self._draw_btn(surf, r, label, mouse_pos, active=is_act)
-            x_cur += btn_w + 8
+            x_cur += btn_w + 6
 
         spec = get_slot_spec(getattr(editor, "slot_id", "p1"))
-        slot_rect = pygame.Rect(x_cur + 6, content_y, 166, 30)
+        slot_rect = pygame.Rect(x_cur + 4, content_y, 154, 30)
         self._buttons.append((slot_rect, "cycle_slot"))
         self._draw_btn(surf, slot_rect, f"{spec.short_label} • T{spec.default_team}", mouse_pos, text_offset_x=10)
         swatch = pygame.Rect(slot_rect.x + 8, slot_rect.y + 7, 16, 16)
@@ -178,11 +186,11 @@ class MapEditorUI:
         self._draw_shared_modifiers(surf, content_y + 36, editor, mouse_pos)
         active_spec = get_doodad_spec(cur_doodad_id)
         info_txt = self._font_small.render(
-            f"Izabrano: {active_spec.label} ({active_spec.category})  |  Klik na dugme bira prop i aktivira Doodad režim",
+            f"Izabrano: {active_spec.label} ({active_spec.category})",
             True,
             (185, 195, 212),
         )
-        surf.blit(info_txt, (254, content_y + 43))
+        surf.blit(info_txt, (382, content_y + 43))
 
     def _draw_terrain_tab(self, surf, content_y: int, editor, mouse_pos: tuple[int, int]):
         brushes = (
@@ -210,7 +218,6 @@ class MapEditorUI:
 
         surf = pygame.Surface((width, height), pygame.SRCALPHA)
 
-        # --- 1. GORNJI HEADER ---
         top_h = 40
         self._top_bar_rect = pygame.Rect(0, 0, width, top_h)
         pygame.draw.rect(surf, (18, 21, 28, 245), self._top_bar_rect)
@@ -231,7 +238,6 @@ class MapEditorUI:
         if st_rect.left > map_surf.get_rect(topleft=(112, 10)).right + 16:
             surf.blit(st_surf, st_rect)
 
-        # --- 2. DONJA PALETA SA PODMENIJIMA ---
         pal_h = 118
         pal_y = height - pal_h
         self._bottom_bar_rect = pygame.Rect(0, pal_y, width, pal_h)
@@ -248,7 +254,6 @@ class MapEditorUI:
         else:
             self._draw_units_buildings_tab(surf, content_y, editor, mouse_pos)
 
-        # Desni blok: Save i Play Test
         right_x = width - 252
         save_rect = pygame.Rect(right_x, pal_y + 12, 114, 34)
         play_rect = pygame.Rect(right_x + 122, pal_y + 12, 118, 34)
@@ -258,13 +263,12 @@ class MapEditorUI:
         self._draw_btn(surf, play_rect, "Play Test (F9)", mouse_pos, active=True)
 
         hint_surf = self._font_small.render(
-            "TAB: Next Tool  |  T: Slot  |  RMB / Del: Remove  |  ESC: Menu",
+            "TAB: Next Tool  |  T: Slot  |  R: Dir  |  RMB / Del: Remove",
             True,
             (155, 165, 182),
         )
         surf.blit(hint_surf, (right_x, pal_y + 56))
 
-        # --- 3. DROPDOWN MENI ISPOD "Menu" ---
         if self.menu_open and not self.confirm_exit_unsaved:
             drop_w, drop_h = 210, 96
             drop_rect = pygame.Rect(10, top_h + 2, drop_w, drop_h)
@@ -278,7 +282,6 @@ class MapEditorUI:
             self._draw_btn(surf, save_m_rect, "Save", mouse_pos, accent=True)
             self._draw_btn(surf, exit_m_rect, "Exit", mouse_pos, danger=True)
 
-        # --- 4. MODAL POTVRDE: EXIT WITHOUT SAVING? YES / NO ---
         if self.confirm_exit_unsaved:
             dim = pygame.Surface((width, height), pygame.SRCALPHA)
             dim.fill((0, 0, 0, 155))
@@ -398,6 +401,10 @@ class MapEditorUI:
                                 editor.cycle_slot(step=step)
                             elif hasattr(editor, "toggle_team"):
                                 editor.toggle_team()
+                            return {"consumed": True, "action": None}
+                        if act == "toggle_wall_orientation" and event.button == 1:
+                            if hasattr(editor, "toggle_wall_orientation"):
+                                editor.toggle_wall_orientation()
                             return {"consumed": True, "action": None}
                         if act == "toggle_erase" and event.button == 1:
                             self.erase_mode = not self.erase_mode
