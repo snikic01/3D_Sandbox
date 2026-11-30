@@ -1,6 +1,38 @@
 from __future__ import annotations
 
 from world.buildings import Building, _default_wall_size
+from world.factions import get_slot_spec
+
+
+def resolve_gate_faction_color(entity, fallback=(0.24, 0.52, 0.88)) -> tuple[float, float, float]:
+    """Vraća boju slota/frakcije kojoj zid ili kapija pripada."""
+    slot_id = getattr(entity, "slot_id", None)
+    if isinstance(slot_id, str) and slot_id.strip():
+        return tuple(float(c) for c in get_slot_spec(slot_id.strip().lower()).color_rgb[:3])
+
+    team = getattr(entity, "team", None)
+    if isinstance(team, int):
+        if team == -1:
+            return tuple(float(c) for c in get_slot_spec("neutral_passive").color_rgb[:3])
+        if team == -2:
+            return tuple(float(c) for c in get_slot_spec("neutral_hostile").color_rgb[:3])
+        if 0 <= team < 24:
+            return tuple(float(c) for c in get_slot_spec(f"p{team + 1}").color_rgb[:3])
+
+    if isinstance(team, str):
+        low = team.strip().lower()
+        if low in ("enemy", "hostile", "neutral_hostile"):
+            return tuple(float(c) for c in get_slot_spec("neutral_hostile").color_rgb[:3])
+        if low in ("neutral_passive", "passive"):
+            return tuple(float(c) for c in get_slot_spec("neutral_passive").color_rgb[:3])
+        if low == "player":
+            return tuple(float(c) for c in get_slot_spec("p1").color_rgb[:3])
+
+    col = getattr(entity, "color", None)
+    if col is not None and len(col) >= 3:
+        return (float(col[0]), float(col[1]), float(col[2]))
+
+    return (float(fallback[0]), float(fallback[1]), float(fallback[2]))
 
 
 def is_gate_entity(entity) -> bool:

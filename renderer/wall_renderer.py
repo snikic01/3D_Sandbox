@@ -1,3 +1,4 @@
+import math
 from OpenGL.GL import (
     GL_BLEND,
     GL_ONE_MINUS_SRC_ALPHA,
@@ -9,7 +10,7 @@ from OpenGL.GL import (
 )
 
 from renderer.primitives import draw_cube
-from world.units.gate import get_door_open_progress
+from world.units.gate import get_door_open_progress, resolve_gate_faction_color
 
 
 def _blend_rgb(base, tint, strength):
@@ -22,7 +23,17 @@ def _blend_rgb(base, tint, strength):
     )
 
 
-def _draw_part_box(cx, cy, cz, sx, sy, sz, color, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.0):
+def _shade_rgb(base_rgb, factor: float):
+    return tuple(max(0.03, min(1.0, float(c) * factor)) for c in base_rgb)
+
+
+def _stone_cell_rgb(base_rgb, r: int, c: int, seed: int = 0):
+    h = ((r * 73856093) ^ (c * 19349663) ^ (seed * 83492791)) & 0xFF
+    delta = ((h / 255.0) - 0.5) * 0.10
+    return tuple(max(0.04, min(1.0, c_val + delta)) for c_val in base_rgb)
+
+
+def _draw_box(cx, cy, cz, sx, sy, sz, color, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.0):
     col = _blend_rgb(color, tint, tint_strength)
     if alpha < 0.999:
         glEnable(GL_BLEND)
@@ -34,8 +45,170 @@ def _draw_part_box(cx, cy, cz, sx, sy, sz, color, alpha=1.0, tint=(1.0, 1.0, 1.0
         draw_cube(center=(float(cx), float(cy), float(cz)), size=(float(sx), float(sy), float(sz)), color=col)
 
 
+def _draw_battlements(
+    px,
+    top_y,
+    pz,
+    span_len,
+    thick,
+    is_vertical,
+    merlon_h,
+    stone_rgb,
+    count=5,
+    alpha=1.0,
+    tint=(1.0, 1.0, 1.0),
+    tint_strength=0.0,
+):
+    """Crtanje zupčastog kruništa (merlons) duž zida ili kule."""
+    if count < 1 or span_len <= 0.1:
+        return
+    step = span_len / count
+    merlon_span = max(0.06, step * 0.56)
+    cy = top_y + merlon_h * 0.5
+
+    for i in range(count):
+        offset = -span_len * 0.5 + (i + 0.5) * step
+        ox, oz = (0.0, offset) if is_vertical else (offset, 0.0)
+        _draw_box(
+            px + ox,
+            cy,
+            pz + oz,
+            thick * 0.96 if is_vertical else merlon_span,
+            merlon_h,
+            merlon_span if is_vertical else thick * 0.96,
+            stone_rgb,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+
+def _draw_stone_blocks(
+    px,
+    base_y,
+    pz,
+    span_len,
+    height,
+    thick,
+    is_vertical,
+    stone_rgb,
+    mortar_rgb,
+    rows=3,
+    cols=6,
+    seed=0,
+    alpha=1.0,
+    tint=(1.0, 1.0, 1.0),
+    tint_strength=0.0,
+):
+    """Crtanje kamenih blokova/ciglica sa diskretnim fugama."""
+    if span_len <= 0.05 or height <= 0.05:
+        return
+
+    _draw_box(
+        px,
+        base_y + height * 0.5,
+        pz,
+        thick * 0.95 if is_vertical else span_len * 0.99,
+        height * 0.98,
+        span_len * 0.99 if is_vertical else thick * 0.95,
+        mortar_rgb,
+        alpha=alpha,
+        tint=tint,
+        tint_strength=tint_strength,
+    )
+
+    row_h = height / rows
+    gap_y = min(0.018, row_h * 0.10)
+    b_h = max(0.03, row_h - gap_y)
+
+    for r in range(rows):
+        ry = base_y + (r + 0.5) * row_h
+        stagger = (0.5 / cols) if (r % 2 == 1) else 0.0
+        col_w = span_len / cols
+        gap_s = min(0.022, col_w * 0.08)
+        b_len = max(0.05, col_w - gap_s)
+
+        for c in range(cols):
+            frac = ((c + 0.5 + stagger) % cols) / cols
+            offset = (frac - 0.5) * span_len
+            ox, oz = (0.0, offset) if is_vertical else (offset, 0.0)
+            cell_col = _stone_cell_rgb(stone_rgb, r, c, seed=seed)
+
+            _draw_box(
+                px + ox,
+                ry,
+                pz + oz,
+                thick if is_vertical else b_len,
+                b_h,
+                b_len if is_vertical else thick,
+                cell_col,
+                alpha=alpha,
+                tint=tint,
+                tint_strength=tint_strength,
+            )
+
+
+def _draw_faction_emblem(
+    cx,
+    cy,
+    cz,
+    thick,
+    is_vertical,
+    faction_rgb,
+    alpha=1.0,
+    tint=(1.0, 1.0, 1.0),
+    tint_strength=0.0,
+):
+    """Mala, čista oznaka boje frakcije (grb + zastavica) bez prekrivanja cijelog zida."""
+    emblem_w = 0.22
+    emblem_h = 0.22
+    emblem_d = thick * 1.12
+
+    _draw_box(
+        cx,
+        cy,
+        cz,
+        emblem_d if is_vertical else emblem_w,
+        emblem_h,
+        emblem_w if is_vertical else emblem_d,
+        faction_rgb,
+        alpha=alpha,
+        tint=tint,
+        tint_strength=tint_strength,
+    )
+
+    # Mali jarbol i zastavica iznad oznake
+    pole_h = 0.24
+    _draw_box(
+        cx,
+        cy + emblem_h * 0.5 + pole_h * 0.5,
+        cz,
+        0.04,
+        pole_h,
+        0.04,
+        (0.28, 0.24, 0.20),
+        alpha=alpha,
+        tint=tint,
+        tint_strength=tint_strength,
+    )
+    flag_ox = 0.0 if is_vertical else 0.11
+    flag_oz = 0.11 if is_vertical else 0.0
+    _draw_box(
+        cx + flag_ox,
+        cy + emblem_h * 0.5 + pole_h * 0.72,
+        cz + flag_oz,
+        0.03 if is_vertical else 0.18,
+        0.11,
+        0.18 if is_vertical else 0.03,
+        faction_rgb,
+        alpha=alpha,
+        tint=tint,
+        tint_strength=tint_strength,
+    )
+
+
 def draw_portable_wall(entity, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.0):
-    """Brzo crtanje nižeg zida ili kapije sa dva vrata koja se otvaraju u stranu."""
+    """Crtanje kamenog zida (bez vrata) ili kapije sa kulama i dva vrata koja se otvaraju."""
     px, py, pz = float(entity.pos[0]), float(entity.pos[1]), float(entity.pos[2])
     sx, sy, sz = float(entity.size[0]), float(entity.size[1]), float(entity.size[2])
     orientation = str(getattr(entity, "orientation", "horizontal")).lower()
@@ -44,133 +217,254 @@ def draw_portable_wall(entity, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.
     open_prog = get_door_open_progress(entity) if is_gate else 0.0
 
     base_y = py - sy * 0.5
+    faction_col = resolve_gate_faction_color(entity)
 
-    raw_col = getattr(entity, "color", None)
-    if raw_col is not None and len(raw_col) >= 3:
-        base_col = (float(raw_col[0]), float(raw_col[1]), float(raw_col[2]))
-    else:
-        base_col = (0.52, 0.43, 0.30) if is_gate else (0.46, 0.50, 0.56)
-
-    stone_main = base_col if not is_gate else (0.44, 0.48, 0.54)
-    stone_dark = tuple(max(0.05, c * 0.72) for c in stone_main)
-    stone_light = tuple(min(1.0, c * 1.18 + 0.04) for c in stone_main)
-
-    door_wood = (0.58, 0.37, 0.18)
-    door_trim = (0.76, 0.58, 0.24)
+    # Tamniji kamen inspirisan referentnom tvrđavom
+    stone_base = (0.31, 0.32, 0.35) if not is_gate else (0.29, 0.30, 0.33)
+    mortar_col = _shade_rgb(stone_base, 0.55)
+    trim_stone = _shade_rgb(stone_base, 1.24)
+    slit_col = (0.06, 0.06, 0.08)
 
     span = sz if is_vertical else sx
     thick = sx if is_vertical else sz
-    post_len = max(0.32, min(0.55, span * 0.16))
-    post_h = sy * 1.06
-    post_thick = thick * 1.22
-
-    post_offset = span * 0.5 - post_len * 0.5
-    cap_h = max(0.08, sy * 0.10)
-
-    for sign in (-1.0, 1.0):
-        d = sign * post_offset
-        ox, oz = (0.0, d) if is_vertical else (d, 0.0)
-        _draw_part_box(
-            px + ox,
-            base_y + post_h * 0.5,
-            pz + oz,
-            post_thick if is_vertical else post_len,
-            post_h,
-            post_len if is_vertical else post_thick,
-            stone_dark,
-            alpha=alpha,
-            tint=tint,
-            tint_strength=tint_strength,
-        )
-        _draw_part_box(
-            px + ox,
-            base_y + post_h + cap_h * 0.5,
-            pz + oz,
-            post_thick * 1.12 if is_vertical else post_len * 1.12,
-            cap_h,
-            post_len * 1.12 if is_vertical else post_thick * 1.12,
-            stone_light,
-            alpha=alpha,
-            tint=tint,
-            tint_strength=tint_strength,
-        )
-
-    inner_span = max(0.4, span - 2.0 * post_len)
-    wall_body_h = sy * 0.86
-    trim_h = max(0.07, sy * 0.10)
+    seed = int(abs(round(px * 17 + pz * 31)))
 
     if not is_gate:
-        _draw_part_box(
+        # Običan zid: tamni kameni blokovi + zupčasti vrh + mala oznaka frakcije na kraju
+        wall_h = sy * 0.84
+        merlon_h = max(0.11, sy * 0.16)
+
+        _draw_stone_blocks(
             px,
-            base_y + wall_body_h * 0.5,
+            base_y,
             pz,
-            thick if is_vertical else inner_span,
-            wall_body_h,
-            inner_span if is_vertical else thick,
-            stone_main,
+            span_len=span,
+            height=wall_h,
+            thick=thick,
+            is_vertical=is_vertical,
+            stone_rgb=stone_base,
+            mortar_rgb=mortar_col,
+            rows=3,
+            cols=7,
+            seed=seed,
             alpha=alpha,
             tint=tint,
             tint_strength=tint_strength,
         )
-        _draw_part_box(
+
+        # Gornji venac
+        ledge_h = max(0.05, sy * 0.06)
+        _draw_box(
             px,
-            base_y + wall_body_h + trim_h * 0.5,
+            base_y + wall_h + ledge_h * 0.5,
             pz,
-            thick * 1.08 if is_vertical else inner_span,
-            trim_h,
-            inner_span if is_vertical else thick * 1.08,
-            stone_light,
+            thick * 1.08 if is_vertical else span * 1.01,
+            ledge_h,
+            span * 1.01 if is_vertical else thick * 1.08,
+            trim_stone,
             alpha=alpha,
             tint=tint,
             tint_strength=tint_strength,
         )
-    else:
-        lintel_h = max(0.18, sy * 0.22)
-        lintel_y = base_y + sy - lintel_h * 0.5
-        _draw_part_box(
+
+        _draw_battlements(
             px,
+            base_y + wall_h + ledge_h,
+            pz,
+            span_len=span * 0.94,
+            thick=thick * 0.96,
+            is_vertical=is_vertical,
+            merlon_h=merlon_h,
+            stone_rgb=trim_stone,
+            count=6,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+        # Diskretna oznaka boje frakcije na jednom kraju zida
+        edge_d = -span * 0.38
+        eo_x, eo_z = (0.0, edge_d) if is_vertical else (edge_d, 0.0)
+        _draw_faction_emblem(
+            px + eo_x,
+            base_y + wall_h + ledge_h + merlon_h + 0.08,
+            pz + eo_z,
+            thick=thick,
+            is_vertical=is_vertical,
+            faction_rgb=faction_col,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+        return
+
+    # Kapija: dvije masivne kule sa zupcima i puškarnicama + dva vrata u sredini
+    tower_span = max(0.46, min(0.68, span * 0.21))
+    tower_h = sy * 1.14
+    tower_thick = thick * 1.38
+    tower_offset = span * 0.5 - tower_span * 0.5
+    merlon_h = max(0.12, sy * 0.16)
+
+    for sign in (-1.0, 1.0):
+        d = sign * tower_offset
+        ox, oz = (0.0, d) if is_vertical else (d, 0.0)
+        tx, tz = px + ox, pz + oz
+
+        _draw_stone_blocks(
+            tx,
+            base_y,
+            tz,
+            span_len=tower_span,
+            height=tower_h,
+            thick=tower_thick,
+            is_vertical=is_vertical,
+            stone_rgb=_shade_rgb(stone_base, 0.92),
+            mortar_rgb=mortar_col,
+            rows=4,
+            cols=2,
+            seed=seed + int((sign + 1) * 10),
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+        # Prstenasti venac na kuli i tamna puškarnica
+        ring_y = base_y + tower_h * 0.58
+        _draw_box(
+            tx,
+            ring_y,
+            tz,
+            tower_thick * 1.12 if is_vertical else tower_span * 1.06,
+            0.07,
+            tower_span * 1.06 if is_vertical else tower_thick * 1.12,
+            trim_stone,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+        slit_y = base_y + tower_h * 0.36
+        _draw_box(
+            tx,
+            slit_y,
+            tz,
+            tower_thick * 1.15 if is_vertical else 0.12,
+            0.22,
+            0.12 if is_vertical else tower_thick * 1.15,
+            slit_col,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+        _draw_battlements(
+            tx,
+            base_y + tower_h,
+            tz,
+            span_len=tower_span * 0.96,
+            thick=tower_thick * 0.96,
+            is_vertical=is_vertical,
+            merlon_h=merlon_h,
+            stone_rgb=trim_stone,
+            count=3,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+    inner_span = max(0.5, span - 2.0 * tower_span)
+    lintel_h = max(0.24, sy * 0.28)
+    lintel_y = base_y + sy - lintel_h * 0.5
+
+    # Gornji kameni deo iznad vrata sa malim puškarnicama
+    _draw_stone_blocks(
+        px,
+        base_y + sy - lintel_h,
+        pz,
+        span_len=inner_span,
+        height=lintel_h,
+        thick=thick,
+        is_vertical=is_vertical,
+        stone_rgb=stone_base,
+        mortar_rgb=mortar_col,
+        rows=1,
+        cols=4,
+        seed=seed + 55,
+        alpha=alpha,
+        tint=tint,
+        tint_strength=tint_strength,
+    )
+
+    for slit_frac in (-0.28, 0.28):
+        s_off = slit_frac * inner_span
+        sox, soz = (0.0, s_off) if is_vertical else (s_off, 0.0)
+        _draw_box(
+            px + sox,
             lintel_y,
-            pz,
-            thick * 1.05 if is_vertical else inner_span,
-            lintel_h,
-            inner_span if is_vertical else thick * 1.05,
-            stone_light,
+            pz + soz,
+            thick * 1.12 if is_vertical else 0.09,
+            lintel_h * 0.55,
+            0.09 if is_vertical else thick * 1.12,
+            slit_col,
             alpha=alpha,
             tint=tint,
             tint_strength=tint_strength,
         )
 
-        door_h = max(0.35, sy - lintel_h - 0.04)
-        door_thick = max(0.14, thick * 0.58)
-        single_door_span = inner_span * 0.47
-        closed_center_dist = single_door_span * 0.5
-        open_center_dist = max(closed_center_dist, inner_span * 0.5 - single_door_span * 0.5)
-        door_dist = closed_center_dist + (open_center_dist - closed_center_dist) * open_prog
+    # Grb/zastavica u boji frakcije na vrhu sredine kapije
+    _draw_faction_emblem(
+        px,
+        base_y + sy + 0.11,
+        pz,
+        thick=thick,
+        is_vertical=is_vertical,
+        faction_rgb=faction_col,
+        alpha=alpha,
+        tint=tint,
+        tint_strength=tint_strength,
+    )
 
-        band_h = max(0.06, door_h * 0.14)
-        for sign in (-1.0, 1.0):
-            d = sign * door_dist
-            ox, oz = (0.0, d) if is_vertical else (d, 0.0)
-            _draw_part_box(
-                px + ox,
+    # Dva krila vrata sa rešetkastim/drvenim ojačanjem koja se razmiču ka kulama
+    door_h = max(0.35, sy - lintel_h - 0.03)
+    door_thick = max(0.14, thick * 0.56)
+    single_door_span = inner_span * 0.47
+    closed_center_dist = single_door_span * 0.5
+    open_center_dist = max(closed_center_dist, inner_span * 0.5 - single_door_span * 0.5)
+    door_dist = closed_center_dist + (open_center_dist - closed_center_dist) * open_prog
+
+    door_dark = (0.20, 0.21, 0.24)
+    door_iron = (0.44, 0.46, 0.50)
+
+    for sign in (-1.0, 1.0):
+        d = sign * door_dist
+        ox, oz = (0.0, d) if is_vertical else (d, 0.0)
+        dx_pos, dz_pos = px + ox, pz + oz
+
+        _draw_box(
+            dx_pos,
+            base_y + door_h * 0.5,
+            dz_pos,
+            door_thick if is_vertical else single_door_span,
+            door_h,
+            single_door_span if is_vertical else door_thick,
+            door_dark,
+            alpha=alpha,
+            tint=tint,
+            tint_strength=tint_strength,
+        )
+
+        # Vertikalne šipke/ojačanja na svakom krilu vrata
+        for bar_f in (-0.25, 0.25):
+            b_off = bar_f * single_door_span
+            box, boz = (0.0, b_off) if is_vertical else (b_off, 0.0)
+            _draw_box(
+                dx_pos + box,
                 base_y + door_h * 0.5,
-                pz + oz,
-                door_thick if is_vertical else single_door_span,
-                door_h,
-                single_door_span if is_vertical else door_thick,
-                door_wood,
-                alpha=alpha,
-                tint=tint,
-                tint_strength=tint_strength,
-            )
-            _draw_part_box(
-                px + ox,
-                base_y + door_h * 0.65,
-                pz + oz,
-                door_thick * 1.15 if is_vertical else single_door_span * 0.92,
-                band_h,
-                single_door_span * 0.92 if is_vertical else door_thick * 1.15,
-                door_trim,
+                dz_pos + boz,
+                door_thick * 1.24 if is_vertical else 0.05,
+                door_h * 0.94,
+                0.05 if is_vertical else door_thick * 1.24,
+                door_iron,
                 alpha=alpha,
                 tint=tint,
                 tint_strength=tint_strength,
