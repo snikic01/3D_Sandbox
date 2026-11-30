@@ -15,15 +15,69 @@
   },
   "entities": [
     {
-      "id": "b_1",
+      "id": "u_1",
+      "kind": "unit",
+      "type": "hero",
+      "owner": 0,
+      "x": 0.0,
+      "y": 0.5,
+      "z": 0.0,
+      "yaw": 0.0,
+      "name": "Heroj 1",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.95,
+        0.75,
+        0.15
+      ]
+    },
+    {
+      "id": "u_2",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -2.0,
+      "y": 0.4000000059604645,
+      "z": 2.0,
+      "yaw": 0.0,
+      "name": "Creep 1",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.85,
+        0.25,
+        0.35
+      ]
+    },
+    {
+      "id": "u_3",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -3.0,
+      "y": 0.5,
+      "z": 3.0,
+      "yaw": 0.0,
+      "name": "Creep 2",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.85,
+        0.25,
+        0.35
+      ]
+    },
+    {
+      "id": "b_4",
       "kind": "building",
       "type": "farm",
       "owner": 0,
-      "x": -15.0,
+      "x": -3.0,
       "y": 0.75,
-      "z": -1.0,
+      "z": -2.0,
       "yaw": 0.0,
-      "name": "Farma 3",
+      "name": "Farma 1",
       "slot": "p1",
       "team": 0,
       "color": [
@@ -35,75 +89,6 @@
         4.0,
         1.5,
         4.0
-      ]
-    },
-    {
-      "id": "b_2",
-      "kind": "building",
-      "type": "turret",
-      "owner": 0,
-      "x": -11.0,
-      "y": 0.75,
-      "z": 1.0,
-      "yaw": 0.0,
-      "name": "Turret 2",
-      "slot": "p1",
-      "team": 0,
-      "color": [
-        0.88,
-        0.16,
-        0.16
-      ],
-      "size": [
-        1.5,
-        1.5,
-        1.5
-      ]
-    },
-    {
-      "id": "b_3",
-      "kind": "building",
-      "type": "turret",
-      "owner": 0,
-      "x": -11.0,
-      "y": 0.75,
-      "z": -3.0,
-      "yaw": 0.0,
-      "name": "Turret 3",
-      "slot": "p1",
-      "team": 0,
-      "color": [
-        0.88,
-        0.16,
-        0.16
-      ],
-      "size": [
-        1.5,
-        1.5,
-        1.5
-      ]
-    },
-    {
-      "id": "b_4",
-      "kind": "building",
-      "type": "turret",
-      "owner": 0,
-      "x": -17.0,
-      "y": 0.75,
-      "z": 3.0,
-      "yaw": 0.0,
-      "name": "Turret 4",
-      "slot": "p1",
-      "team": 0,
-      "color": [
-        0.88,
-        0.16,
-        0.16
-      ],
-      "size": [
-        1.5,
-        1.5,
-        1.5
       ]
     },
     {
@@ -111,11 +96,11 @@
       "kind": "building",
       "type": "turret",
       "owner": 0,
-      "x": -17.0,
+      "x": 3.0,
       "y": 0.75,
-      "z": -6.0,
+      "z": -3.0,
       "yaw": 0.0,
-      "name": "Turret 5",
+      "name": "Turret 1",
       "slot": "p1",
       "team": 0,
       "color": [
@@ -130,388 +115,141 @@
       ]
     },
     {
-      "id": "u_6",
-      "kind": "unit",
-      "type": "hero",
+      "id": "d_6",
+      "kind": "doodad",
+      "type": "tree_oak",
       "owner": 0,
-      "x": -14.0,
-      "y": 0.5,
-      "z": 3.0,
-      "yaw": 0.0,
-      "name": "Heroj 2",
-      "slot": "p1",
-      "team": 0,
-      "color": [
-        0.88,
-        0.16,
-        0.16
-      ]
-    },
-    {
-      "id": "u_7",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": -15.0,
-      "y": 0.4000000059604645,
+      "x": 1.0,
+      "y": 1.2999999523162842,
       "z": 5.0,
       "yaw": 0.0,
-      "name": "Creep 3",
-      "slot": "p1",
-      "team": 0,
+      "name": "Hrast 1",
+      "slot": "neutral_passive",
+      "team": -1,
       "color": [
-        0.88,
-        0.16,
-        0.16
+        0.2,
+        0.52,
+        0.18
+      ],
+      "size": [
+        1.399999976158142,
+        2.5999999046325684,
+        1.399999976158142
       ]
     },
     {
-      "id": "u_8",
-      "kind": "unit",
-      "type": "creep",
+      "id": "d_7",
+      "kind": "doodad",
+      "type": "tree_pine",
       "owner": 0,
-      "x": -14.0,
-      "y": 0.4000000059604645,
+      "x": 3.0,
+      "y": 1.5,
       "z": 5.0,
       "yaw": 0.0,
-      "name": "Creep 4",
-      "slot": "p1",
-      "team": 0,
+      "name": "Bor 2",
+      "slot": "neutral_passive",
+      "team": -1,
       "color": [
-        0.88,
-        0.16,
+        0.12,
+        0.38,
         0.16
+      ],
+      "size": [
+        1.2999999523162842,
+        3.0,
+        1.2999999523162842
       ]
     },
     {
-      "id": "u_9",
-      "kind": "unit",
-      "type": "creep",
+      "id": "d_8",
+      "kind": "doodad",
+      "type": "rock_small",
       "owner": 0,
-      "x": -13.0,
-      "y": 0.4000000059604645,
+      "x": 5.0,
+      "y": 0.3499999940395355,
       "z": 5.0,
       "yaw": 0.0,
-      "name": "Creep 5",
-      "slot": "p1",
-      "team": 0,
+      "name": "Kamen 3",
+      "slot": "neutral_passive",
+      "team": -1,
       "color": [
-        0.88,
-        0.16,
-        0.16
-      ]
-    },
-    {
-      "id": "b_10",
-      "kind": "building",
-      "type": "farm",
-      "owner": 0,
-      "x": 16.0,
-      "y": 0.75,
-      "z": 4.0,
-      "yaw": 0.0,
-      "name": "Farma 5",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
+        0.5,
+        0.52,
+        0.56
       ],
       "size": [
-        4.0,
-        1.5,
-        4.0
+        1.0,
+        0.699999988079071,
+        1.0
       ]
     },
     {
-      "id": "b_11",
-      "kind": "building",
-      "type": "turret",
+      "id": "d_9",
+      "kind": "doodad",
+      "type": "rock_large",
       "owner": 0,
-      "x": 14.0,
-      "y": 0.75,
-      "z": 8.0,
+      "x": 7.0,
+      "y": 0.699999988079071,
+      "z": 5.0,
       "yaw": 0.0,
-      "name": "Turret 6",
-      "slot": "p2",
-      "team": 1,
+      "name": "Velika stena 4",
+      "slot": "neutral_passive",
+      "team": -1,
       "color": [
-        0.16,
         0.42,
-        0.92
+        0.44,
+        0.48
       ],
       "size": [
-        1.5,
-        1.5,
-        1.5
+        2.0,
+        1.399999976158142,
+        1.7999999523162842
       ]
     },
     {
-      "id": "b_12",
-      "kind": "building",
-      "type": "turret",
-      "owner": 0,
-      "x": 18.0,
-      "y": 0.75,
-      "z": 8.0,
-      "yaw": 0.0,
-      "name": "Turret 7",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
-      ],
-      "size": [
-        1.5,
-        1.5,
-        1.5
-      ]
-    },
-    {
-      "id": "b_13",
-      "kind": "building",
-      "type": "turret",
-      "owner": 0,
-      "x": 18.0,
-      "y": 0.75,
-      "z": 0.0,
-      "yaw": 0.0,
-      "name": "Turret 8",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
-      ],
-      "size": [
-        1.5,
-        1.5,
-        1.5
-      ]
-    },
-    {
-      "id": "b_14",
-      "kind": "building",
-      "type": "turret",
-      "owner": 0,
-      "x": 14.0,
-      "y": 0.75,
-      "z": 0.0,
-      "yaw": 0.0,
-      "name": "Turret 9",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
-      ],
-      "size": [
-        1.5,
-        1.5,
-        1.5
-      ]
-    },
-    {
-      "id": "u_15",
-      "kind": "unit",
-      "type": "hero",
-      "owner": 0,
-      "x": 12.0,
-      "y": 0.5,
-      "z": 4.0,
-      "yaw": 0.0,
-      "name": "Heroj 3",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
-      ]
-    },
-    {
-      "id": "u_16",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": 12.0,
-      "y": 0.4000000059604645,
-      "z": 6.0,
-      "yaw": 0.0,
-      "name": "Creep 6",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
-      ]
-    },
-    {
-      "id": "u_17",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": 11.0,
-      "y": 0.4000000059604645,
-      "z": 6.0,
-      "yaw": 0.0,
-      "name": "Creep 7",
-      "slot": "p2",
-      "team": 1,
-      "color": [
-        0.16,
-        0.42,
-        0.92
-      ]
-    },
-    {
-      "id": "u_18",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": -2.0,
-      "y": 0.4000000059604645,
-      "z": 18.0,
-      "yaw": 0.0,
-      "name": "Creep 8",
-      "slot": "neutral_hostile",
-      "team": -2,
-      "color": [
-        0.74,
-        0.76,
-        0.8
-      ]
-    },
-    {
-      "id": "u_19",
-      "kind": "unit",
-      "type": "creep",
+      "id": "d_10",
+      "kind": "doodad",
+      "type": "bush",
       "owner": 0,
       "x": -1.0,
       "y": 0.4000000059604645,
-      "z": 18.0,
+      "z": 5.0,
       "yaw": 0.0,
-      "name": "Creep 9",
-      "slot": "neutral_hostile",
-      "team": -2,
+      "name": "Žbun 5",
+      "slot": "neutral_passive",
+      "team": -1,
       "color": [
-        0.74,
-        0.76,
-        0.8
+        0.26,
+        0.6,
+        0.22
+      ],
+      "size": [
+        1.100000023841858,
+        0.800000011920929,
+        1.100000023841858
       ]
     },
     {
-      "id": "u_20",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": 0.0,
-      "y": 0.4000000059604645,
-      "z": 18.0,
-      "yaw": 0.0,
-      "name": "Creep 10",
-      "slot": "neutral_hostile",
-      "team": -2,
-      "color": [
-        0.74,
-        0.76,
-        0.8
-      ]
-    },
-    {
-      "id": "u_21",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": 1.0,
-      "y": 0.4000000059604645,
-      "z": 18.0,
-      "yaw": 0.0,
-      "name": "Creep 11",
-      "slot": "neutral_hostile",
-      "team": -2,
-      "color": [
-        0.74,
-        0.76,
-        0.8
-      ]
-    },
-    {
-      "id": "u_22",
-      "kind": "unit",
-      "type": "creep",
+      "id": "d_11",
+      "kind": "doodad",
+      "type": "ruin_pillar",
       "owner": 0,
       "x": -3.0,
-      "y": 0.4000000059604645,
-      "z": 18.0,
+      "y": 1.0,
+      "z": 5.0,
       "yaw": 0.0,
-      "name": "Creep 12",
-      "slot": "neutral_hostile",
-      "team": -2,
-      "color": [
-        0.74,
-        0.76,
-        0.8
-      ]
-    },
-    {
-      "id": "u_23",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": 2.0,
-      "y": 0.4000000059604645,
-      "z": 18.0,
-      "yaw": 0.0,
-      "name": "Creep 13",
-      "slot": "neutral_hostile",
-      "team": -2,
-      "color": [
-        0.74,
-        0.76,
-        0.8
-      ]
-    },
-    {
-      "id": "u_24",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": 12.0,
-      "y": 0.4000000059604645,
-      "z": 10.0,
-      "yaw": 0.0,
-      "name": "Creep 14",
+      "name": "Stub ruševine 6",
       "slot": "neutral_passive",
       "team": -1,
       "color": [
-        0.24,
-        0.26,
-        0.29
-      ]
-    },
-    {
-      "id": "u_25",
-      "kind": "unit",
-      "type": "creep",
-      "owner": 0,
-      "x": -10.0,
-      "y": 0.4000000059604645,
-      "z": 4.0,
-      "yaw": 0.0,
-      "name": "Creep 15",
-      "slot": "neutral_passive",
-      "team": -1,
-      "color": [
-        0.24,
-        0.26,
-        0.29
+        0.68,
+        0.65,
+        0.58
+      ],
+      "size": [
+        1.100000023841858,
+        2.0,
+        1.100000023841858
       ]
     }
   ]

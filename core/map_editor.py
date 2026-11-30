@@ -6,6 +6,8 @@ from typing import Any
 from OpenGL.GL import GL_MODELVIEW_MATRIX, GL_PROJECTION_MATRIX, GL_VIEWPORT, glGetDoublev, glGetIntegerv
 from OpenGL.GLU import gluUnProject
 
+from world.doodads import DEFAULT_DOODAD_ID, DOODAD_IDS, create_doodad_entity, get_doodad_spec
+
 from world.buildings import Building
 from world.factions import SLOT_IDS, get_slot_spec
 from world.map_io import default_map_data, load_map, save_map
@@ -26,6 +28,7 @@ class MapEditorSession:
     def __init__(self, maps_dir: str | Path = "maps"):
         self.maps_dir = Path(maps_dir)
         self.tool: str = "farm"
+        self.doodad_id: str = DEFAULT_DOODAD_ID
         self.slot_id: str = "p1"
         self.team: int = get_slot_spec(self.slot_id).default_team
         self.snap_step: float = 1.0
@@ -141,6 +144,20 @@ class MapEditorSession:
             ent.team = spec.default_team
             if hasattr(ent, "color"):
                 ent.color = spec.color_rgb
+        elif self.tool == "doodad":
+            d_spec = get_doodad_spec(self.doodad_id)
+            ent = create_doodad_entity(
+                doodad_id=d_spec.doodad_id,
+                x=x,
+                z=z,
+                name=f"{d_spec.label} {num}",
+            )
+            ent.slot_id = "neutral_passive"
+            ent.team = -1
+            self.entities.append(ent)
+            self.is_dirty = True
+            self.status_message = f"Dodato: {ent.name} [doodad] ({x}, {z})"
+            return ent
         else:  # "creep"
             ent = Creep(name=f"Creep {num}", pos=(x, y, z))
             ent.team = spec.default_team
@@ -213,3 +230,20 @@ class MapEditorSession:
         hit_x = near_pt[0] + t * dx
         hit_z = near_pt[2] + t * dz
         return (float(hit_x), float(hit_z))
+
+    def set_doodad(self, doodad_id: str):
+        if doodad_id in DOODAD_IDS:
+            self.doodad_id = doodad_id
+            self.tool = "doodad"
+            spec = get_doodad_spec(self.doodad_id)
+            self.status_message = f"Doodad: {spec.label} ({spec.category})"
+
+    def cycle_doodad(self, step: int = 1):
+        if not DOODAD_IDS:
+            return
+        cur_idx = DOODAD_IDS.index(self.doodad_id) if self.doodad_id in DOODAD_IDS else 0
+        nxt_idx = (cur_idx + step) % len(DOODAD_IDS)
+        self.doodad_id = DOODAD_IDS[nxt_idx]
+        self.tool = "doodad"
+        spec = get_doodad_spec(self.doodad_id)
+        self.status_message = f"Doodad: {spec.label} ({spec.category})"

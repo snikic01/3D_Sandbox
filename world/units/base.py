@@ -214,27 +214,3 @@ class Unit(Entity):
         # Auto-combat AI radi tek nakon što se ispoštuje ručna komanda
         self._update_auto_combat(dt, all_entities)
         super().update(dt, all_entities=all_entities)
-
-
-class Hero(Unit):
-    """Heroj jedinica sa jačim atributima i mogućnošću gradnje."""
-
-    def __init__(self, name="Heroj", pos=(0.0, 0.5, 0.0), strength=22, agility=16, intelligence=16, primary_attr="str", team="player"):
-        super().__init__(
-            name=name, kind="hero", pos=pos, size=(1.0, 1.0, 1.0), color=(0.95, 0.75, 0.15),
-            move_speed=5.5, selectable=True, can_build=True, team=team,
-            strength=strength, agility=agility, intelligence=intelligence,
-            primary_attr=primary_attr, base_hp=200.0, base_damage=22.0, base_armor=1.0,
-        )
-
-
-class Creep(Unit):
-    """Neutralna ili neprijateljska jedinica za borbu na mapi."""
-
-    def __init__(self, name="Creep", pos=(-2.0, 0.4, 2.0), strength=12, agility=10, intelligence=6, primary_attr="str", team="neutral"):
-        super().__init__(
-            name=name, kind="creep", pos=pos, size=(0.8, 0.8, 0.8), color=(0.85, 0.25, 0.35),
-            move_speed=3.5, selectable=True, can_build=False, team=team,
-            strength=strength, agility=agility, intelligence=intelligence,
-            primary_attr=primary_attr, base_hp=100.0, base_damage=12.0, base_armor=0.0,
-        )

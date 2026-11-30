@@ -71,7 +71,7 @@ def validate_and_normalize_map(raw: Any) -> dict[str, Any]:
             continue
         kind = str(ent.get("kind", "unit"))
         ent_type = str(ent.get("type", "creep"))
-        if kind not in ("unit", "building", "resource", "spawn"):
+        if kind not in ("unit", "building", "resource", "spawn", "doodad"):
             raise ValueError(f"Nepoznat tip entiteta kind='{kind}' na indeksu {idx}.")
 
         rec: dict[str, Any] = {
@@ -93,6 +93,8 @@ def validate_and_normalize_map(raw: Any) -> dict[str, Any]:
             rec["slot"] = str(ent["slot_id"])
         if "team" in ent and ent["team"] is not None:
             rec["team"] = int(ent["team"])
+        if "doodad_id" in ent and ent["doodad_id"] is not None:
+            rec["doodad_id"] = str(ent["doodad_id"])
 
         raw_color = ent.get("color")
         if isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3:

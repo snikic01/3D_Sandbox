@@ -1,6 +1,7 @@
 from world.buildings import Building
 from world.factions import get_slot_spec
 from world.units import Creep, Hero
+from world.doodads import create_doodad_entity, get_doodad_spec, is_doodad_entity
 
 DEFAULT_BUILDING_SIZES = {
     "farm": (4.0, 1.5, 4.0),
@@ -157,6 +158,34 @@ def spawn_entities_from_map(map_data: dict):
                 c.color = color
             spawned.append(c)
 
+        elif kind == "doodad":
+            doodad_id = str(item.get("doodad_id") or ent_type or "tree_oak")
+            d_spec = get_doodad_spec(doodad_id)
+            raw_size = item.get("size")
+            if isinstance(raw_size, (list, tuple)) and len(raw_size) == 3:
+                size = (float(raw_size[0]), float(raw_size[1]), float(raw_size[2]))
+            else:
+                size = d_spec.size
+
+            d_color = color if "color" in item and isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3 else d_spec.color
+            name = str(item.get("name") or d_spec.label)
+            yaw = float(item.get("yaw", 0.0))
+
+            d = create_doodad_entity(
+                doodad_id=doodad_id,
+                x=x,
+                z=z,
+                name=name,
+                yaw=yaw,
+                size=size,
+                color=d_color,
+            )
+            if "y" in item and item["y"] is not None:
+                d.pos[1] = float(item["y"])
+            d.slot_id = spec.slot_id
+            d.team = team
+            spawned.append(d)
+        
     return spawned if spawned else create_initial_entities()
 
 
@@ -229,4 +258,29 @@ def entities_to_map_records(entities) -> list[dict]:
                 }
             )
 
+        elif is_doodad_entity(ent):
+            doodad_id = str(getattr(ent, "doodad_id", "tree_oak"))
+            d_spec = get_doodad_spec(doodad_id)
+            ent_slot_id = str(getattr(ent, "slot_id", "neutral_passive"))
+            slot_spec = get_slot_spec(ent_slot_id)
+            size = getattr(ent, "size", d_spec.size)
+            yaw = float(getattr(ent, "yaw", 0.0))
+            records.append(
+                {
+                    "id": f"d_{idx + 1}",
+                    "kind": "doodad",
+                    "type": doodad_id,
+                    "doodad_id": doodad_id,
+                    "name": name,
+                    "slot": slot_spec.slot_id,
+                    "team": -1,
+                    "color": color_list,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "size": [float(size[0]), float(size[1]), float(size[2])],
+                    "yaw": yaw,
+                }
+            )
+        
     return records

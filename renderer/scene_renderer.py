@@ -5,6 +5,8 @@ from renderer.turret_renderer import draw_portable_turret
 from renderer.unit_renderer import draw_portable_creep, draw_portable_hero
 from world.factions import get_slot_spec
 from world.placement import has_build_obstruction
+from renderer.doodad_renderer import draw_doodad
+from world.doodads import is_doodad_entity
 
 
 def _resolve_entity_color(entity):
@@ -118,6 +120,8 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
             draw_portable_hero(entity)
         elif entity_kind == "creep":
             draw_portable_creep(entity)
+        elif is_doodad_entity(entity) or entity_kind == "doodad":
+            draw_doodad(entity)
         else:
             draw_cube(
                 center=tuple(entity.pos),
