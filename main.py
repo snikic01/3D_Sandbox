@@ -1,4 +1,5 @@
 from pathlib import Path
+import time
 import pygame
 from pygame.locals import DOUBLEBUF, FULLSCREEN, OPENGL, RESIZABLE
 
@@ -113,6 +114,7 @@ def main():
     mode = "menu"  # "menu" | "playing" | "editor"
     clock = pygame.time.Clock()
     running = True
+    last_lag_log = 0.0
 
     def toggle_fullscreen():
         nonlocal is_fullscreen, width, height
@@ -444,6 +446,7 @@ def main():
         keys = pygame.key.get_pressed()
         camera.update(keys, dt, width, height, enable_edge_pan=True)
 
+        t0 = time.perf_counter()
         for entity in list(entities):
             if isinstance(entity, Building):
                 spawned = entity.update(dt, all_entities=entities)
@@ -460,9 +463,13 @@ def main():
         projectiles = [proj for proj in projectiles if getattr(proj, "active", False)]
 
         entities[:] = [e for e in entities if not getattr(e, "is_finished", False)]
+        sim_ms = (time.perf_counter() - t0) * 1000.0
 
+        t1 = time.perf_counter()
         render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
+        render_ms = (time.perf_counter() - t1) * 1000.0
 
+        t2 = time.perf_counter()
         selected_entity = next((e for e in entities if e.selected), None)
         mx, my = pygame.mouse.get_pos()
         builder.draw_preview(
@@ -483,6 +490,15 @@ def main():
         top_header.render(width, height)
 
         pygame.display.flip()
+        ui_flip_ms = (time.perf_counter() - t2) * 1000.0
+
+        now = time.monotonic()
+        if max(sim_ms, render_ms, ui_flip_ms) > 15.0 and (now - last_lag_log) > 0.5:
+            last_lag_log = now
+            print(
+                f"[LAG | FPS={clock.get_fps():.1f}] "
+                f"sim={sim_ms:.1f}ms, render={render_ms:.1f}ms, ui+flip={ui_flip_ms:.1f}ms"
+            )
 
     terrain.dispose()
     editor.terrain.dispose()

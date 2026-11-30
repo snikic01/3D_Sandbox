@@ -1,16 +1,23 @@
 import math
 from OpenGL.GL import (
     GL_BLEND,
+    GL_COMPILE,
     GL_ONE_MINUS_SRC_ALPHA,
     GL_QUADS,
     GL_SRC_ALPHA,
     GL_TRIANGLE_FAN,
     glBegin,
+    glBindTexture,
     glBlendFunc,
+    glCallList,
     glColor4f,
+    glDeleteLists,
     glDisable,
     glEnable,
     glEnd,
+    glEndList,
+    glGenLists,
+    glNewList,
     glPopMatrix,
     glPushMatrix,
     glRotatef,
@@ -18,6 +25,8 @@ from OpenGL.GL import (
     glTranslatef,
     glVertex3f,
 )
+
+_FARM_LIST_CACHE: dict[tuple, int] = {}
 
 
 def _rgba(color, alpha=1.0, tint=None, tint_strength=0.0):
@@ -136,16 +145,12 @@ def _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rg
     cx, cz = -0.23, -0.23
     w, d, h = 0.44, 0.44, 0.28
 
-    # Kameno-drveni temelj
     _draw_box((cx, 0.025, cz), (w + 0.06, 0.05, d + 0.06), dark_wood_rgba)
-
-    # Glavni trup kućice + horizontalne letve (efekat dasaka)
     _draw_box((cx, 0.05 + h * 0.5, cz), (w, h, d), wood_rgba)
     for py in (0.10, 0.17, 0.24):
         _draw_box((cx, py, cz + d * 0.5 + 0.004), (w + 0.01, 0.014, 0.01), dark_wood_rgba)
         _draw_box((cx, py, cz - d * 0.5 - 0.004), (w + 0.01, 0.014, 0.01), dark_wood_rgba)
 
-    # Čvrsti ugaoni stubovi
     for sx in (-1.0, 1.0):
         for sz in (-1.0, 1.0):
             _draw_box(
@@ -154,7 +159,6 @@ def _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rg
                 dark_wood_rgba,
             )
 
-    # Vrata na prednjem zidu (+Z) sa dijagonalnom ojačavajućom letvom
     door_x = cx - 0.09
     door_y = 0.05 + 0.10
     door_z = cz + d * 0.5 + 0.01
@@ -166,14 +170,12 @@ def _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rg
         rot_deg=(0.0, 0.0, 28.0),
     )
 
-    # Prozor sa rešetkama i daskom na prednjem zidu (+Z)
     win_x = cx + 0.09
     win_y = 0.05 + 0.165
     win_z = cz + d * 0.5 + 0.01
     _draw_box((win_x, win_y, win_z), (0.11, 0.09, 0.02), metal_rgba)
     for rx in (-0.03, 0.0, 0.03):
         _draw_box((win_x + rx, win_y, win_z + 0.008), (0.012, 0.095, 0.012), rust_rgba)
-    # Daska zakucana preko dela prozora
     _draw_box(
         (win_x, win_y, win_z + 0.014),
         (0.135, 0.022, 0.014),
@@ -181,7 +183,6 @@ def _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rg
         rot_deg=(0.0, 0.0, -16.0),
     )
 
-    # Dvovodni krov sa nagibom i zarđalim zakrpama
     roof_base_y = 0.05 + h + 0.055
     _draw_box(
         (cx - 0.10, roof_base_y, cz),
@@ -195,17 +196,14 @@ def _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rg
         roof_rgba,
         rot_deg=(0.0, 0.0, 22.0),
     )
-    # Zarđala zakrpa na desnom krovu
     _draw_box(
         (cx + 0.12, roof_base_y + 0.015, cz + 0.05),
         (0.14, 0.02, 0.15),
         rust_rgba,
         rot_deg=(0.0, 0.0, 22.0),
     )
-    # Greben krova
     _draw_box((cx, roof_base_y + 0.095, cz), (0.055, 0.035, d + 0.11), metal_rgba)
 
-    # Metalni dimnjak sa obručem na vrhu
     chim_x, chim_z = cx - 0.12, cz - 0.09
     glPushMatrix()
     glTranslatef(chim_x, roof_base_y + 0.15, chim_z)
@@ -214,7 +212,6 @@ def _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rg
     _draw_cylinder(0.044, 0.025, rust_rgba, segments=16, axis="y")
     glPopMatrix()
 
-    # Burad i sanduci uz kućicu (survival zalihe)
     _draw_barrel(cx + w * 0.5 + 0.08, 0.0, cz + 0.08, 0.055, 0.15, rust_rgba, metal_rgba)
     _draw_box((cx + w * 0.5 + 0.08, 0.055, cz - 0.07), (0.11, 0.11, 0.11), wood_rgba)
     _draw_box((cx + w * 0.5 + 0.09, 0.145, cz - 0.07), (0.08, 0.07, 0.08), dark_wood_rgba)
@@ -227,16 +224,12 @@ def _draw_fence(fence_rgba, post_rgba, rust_rgba):
     coords = [-0.485, -0.323, -0.161, 0.0, 0.161, 0.323, 0.485]
 
     for c in coords:
-        # Zadnja (-Z)
         _draw_box((c, post_h * 0.5, -half), (0.04, post_h, 0.04), post_rgba)
-        # Prednja (+Z) — ostavljamo mali prolaz u sredini
         if abs(c) > 0.06:
             _draw_box((c, post_h * 0.5, half), (0.04, post_h, 0.04), post_rgba)
-        # Leva (-X) i desna (+X)
         _draw_box((-half, post_h * 0.5, c), (0.04, post_h, 0.04), post_rgba)
         _draw_box((half, post_h * 0.5, c), (0.04, post_h, 0.04), post_rgba)
 
-    # Horizontalne letve
     for rail_y in (0.065, 0.14):
         _draw_box((0.0, rail_y, -half), (half * 2.0, 0.025, 0.02), fence_rgba)
         _draw_box((-0.28, rail_y, half), (0.42, 0.025, 0.02), fence_rgba)
@@ -244,7 +237,6 @@ def _draw_fence(fence_rgba, post_rgba, rust_rgba):
         _draw_box((-half, rail_y, 0.0), (0.02, 0.025, half * 2.0), fence_rgba)
         _draw_box((half, rail_y, 0.0), (0.02, 0.025, half * 2.0), fence_rgba)
 
-    # Kosi podupirači na četiri ugla ograde
     for sx in (-1.0, 1.0):
         for sz in (-1.0, 1.0):
             _draw_box(
@@ -259,7 +251,6 @@ def _draw_crops_field(soil_rgba, furrow_rgba, stalk_rgba, leaf_rgba, grain_rgba,
     """3/4 površine: bogate brazde, kukuruz i žito + strašilo/znak."""
     _draw_box((0.0, 0.012, 0.0), (0.95, 0.024, 0.95), soil_rgba)
 
-    # 7 redova brazdi i useva (izbegavamo zonu kućice -0.46..-0.01 po X i Z)
     for row in range(7):
         z_pos = -0.37 + row * 0.123
         x_start = 0.02 if z_pos < -0.01 else -0.41
@@ -278,13 +269,11 @@ def _draw_crops_field(soil_rgba, furrow_rgba, stalk_rgba, leaf_rgba, grain_rgba,
             is_corn = (row + p) % 2 == 0
             stalk_h = 0.18 if is_corn else 0.14
 
-            # Stabljika
             glPushMatrix()
             glTranslatef(px, 0.035 + stalk_h * 0.5, pz)
             _draw_cylinder(0.013, stalk_h, stalk_rgba, segments=8, axis="y")
             glPopMatrix()
 
-            # Bočni listovi
             _draw_box(
                 (px + 0.022, 0.035 + stalk_h * 0.48, pz),
                 (0.055, 0.013, 0.024),
@@ -298,18 +287,29 @@ def _draw_crops_field(soil_rgba, furrow_rgba, stalk_rgba, leaf_rgba, grain_rgba,
                 rot_deg=(0.0, 0.0, 26.0),
             )
 
-            # Klip kukuruza ili zlatni klas žita
             if is_corn:
                 _draw_box((px + 0.014, 0.035 + stalk_h * 0.58, pz + 0.01), (0.024, 0.045, 0.024), grain_rgba)
                 _draw_box((px, 0.035 + stalk_h + 0.022, pz), (0.026, 0.042, 0.026), grain_rgba)
             else:
                 _draw_box((px, 0.035 + stalk_h + 0.026, pz), (0.034, 0.052, 0.026), grain_rgba)
 
-    # Strašilo / stub sa znakom u prednjem desnom delu polja
     sx, sz = 0.30, 0.30
     _draw_box((sx, 0.13, sz), (0.028, 0.22, 0.028), rust_rgba)
     _draw_box((sx, 0.17, sz), (0.14, 0.024, 0.024), rust_rgba)
     _draw_box((sx, 0.24, sz), (0.065, 0.065, 0.065), grain_rgba)
+
+
+def _render_farm_geometry(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rgba, fence_rgba, soil_rgba, furrow_rgba, stalk_rgba, leaf_rgba, grain_rgba):
+    _draw_crops_field(soil_rgba, furrow_rgba, stalk_rgba, leaf_rgba, grain_rgba, rust_rgba)
+    _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rgba)
+    _draw_fence(fence_rgba, dark_wood_rgba, rust_rgba)
+
+
+def clear_farm_cache():
+    for dl in _FARM_LIST_CACHE.values():
+        if dl:
+            glDeleteLists(dl, 1)
+    _FARM_LIST_CACHE.clear()
 
 
 def draw_portable_farm(entity, alpha=1.0, tint=None, tint_strength=0.0):
@@ -322,7 +322,6 @@ def draw_portable_farm(entity, alpha=1.0, tint=None, tint_strength=0.0):
     sy = float(size[1]) if len(size) > 1 else 1.5
     sz = float(size[2]) if len(size) > 2 else 4.0
 
-    # Dodatni vizuelni množitelj da farma bude izraženija i čitljivija na mapi
     visual_scale_xz = 1.0
     visual_scale_y = 1.0
 
@@ -352,9 +351,46 @@ def draw_portable_farm(entity, alpha=1.0, tint=None, tint_strength=0.0):
     glTranslatef(float(pos[0]), float(pos[1]) - sy * 0.5, float(pos[2]))
     glScalef(sx * visual_scale_xz, max(0.8, sy * 0.75 * visual_scale_y), sz * visual_scale_xz)
 
-    _draw_crops_field(soil_rgba, furrow_rgba, stalk_rgba, leaf_rgba, grain_rgba, rust_rgba)
-    _draw_rugged_cabin(wood_rgba, dark_wood_rgba, roof_rgba, rust_rgba, metal_rgba)
-    _draw_fence(fence_rgba, dark_wood_rgba, rust_rgba)
+    if not use_blend and tint_strength <= 0.0:
+        cache_key = (
+            round(float(base[0]), 4),
+            round(float(base[1]), 4),
+            round(float(base[2]), 4),
+        )
+        dl = _FARM_LIST_CACHE.get(cache_key)
+        if dl is None:
+            dl = glGenLists(1)
+            glNewList(dl, GL_COMPILE)
+            _render_farm_geometry(
+                wood_rgba,
+                dark_wood_rgba,
+                roof_rgba,
+                rust_rgba,
+                metal_rgba,
+                fence_rgba,
+                soil_rgba,
+                furrow_rgba,
+                stalk_rgba,
+                leaf_rgba,
+                grain_rgba,
+            )
+            glEndList()
+            _FARM_LIST_CACHE[cache_key] = dl
+        glCallList(dl)
+    else:
+        _render_farm_geometry(
+            wood_rgba,
+            dark_wood_rgba,
+            roof_rgba,
+            rust_rgba,
+            metal_rgba,
+            fence_rgba,
+            soil_rgba,
+            furrow_rgba,
+            stalk_rgba,
+            leaf_rgba,
+            grain_rgba,
+        )
 
     glPopMatrix()
 

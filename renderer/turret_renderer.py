@@ -1,6 +1,7 @@
 import math
 from OpenGL.GL import (
     GL_BLEND,
+    GL_COMPILE,
     GL_LINES,
     GL_ONE_MINUS_SRC_ALPHA,
     GL_QUADS,
@@ -8,10 +9,15 @@ from OpenGL.GL import (
     GL_TRIANGLE_FAN,
     glBegin,
     glBlendFunc,
+    glCallList,
     glColor4f,
+    glDeleteLists,
     glDisable,
     glEnable,
     glEnd,
+    glEndList,
+    glGenLists,
+    glNewList,
     glPopMatrix,
     glPushMatrix,
     glRotatef,
@@ -19,6 +25,21 @@ from OpenGL.GL import (
     glTranslatef,
     glVertex3f,
 )
+
+_TRIPOD_LIST_CACHE: dict[tuple, int] = {}
+_HEAD_LIST_CACHE: dict[tuple, int] = {}
+
+
+def clear_turret_cache():
+    for dl in _TRIPOD_LIST_CACHE.values():
+        if dl:
+            glDeleteLists(dl, 1)
+    _TRIPOD_LIST_CACHE.clear()
+
+    for dl in _HEAD_LIST_CACHE.values():
+        if dl:
+            glDeleteLists(dl, 1)
+    _HEAD_LIST_CACHE.clear()
 
 
 def _rgba(color, alpha=1.0, tint=None, tint_strength=0.0):
@@ -53,13 +74,10 @@ def _draw_box(offset, scale, rgba, rot_deg=(0.0, 0.0, 0.0)):
     r, g, b, a = rgba
 
     faces = [
-        # Prednja (+Z) i zadnja (-Z)
         (((-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)), 1.02),
         (((hx, -hy, -hz), (-hx, -hy, -hz), (-hx, hy, -hz), (hx, hy, -hz)), 0.76),
-        # Gornja (+Y) i donja (-Y)
         (((-hx, hy, hz), (hx, hy, hz), (hx, hy, -hz), (-hx, hy, -hz)), 1.10),
         (((-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz)), 0.64),
-        # Desna (+X) i leva (-X)
         (((hx, -hy, hz), (hx, -hy, -hz), (hx, hy, -hz), (hx, hy, hz)), 0.94),
         (((-hx, -hy, -hz), (-hx, -hy, hz), (-hx, hy, hz), (-hx, hy, -hz)), 0.84),
     ]
@@ -78,8 +96,8 @@ def _draw_box(offset, scale, rgba, rot_deg=(0.0, 0.0, 0.0)):
     glPopMatrix()
 
 
-def _draw_cylinder(radius, height, rgba, segments=20, axis="y", capped=True):
-    """Kvalitetniji cilindar višeg broja segmenata sa zatvorenim krajevima i sjenčenjem."""
+def _draw_cylinder(radius, height, rgba, segments=14, axis="y", capped=True):
+    """Cilindar sa zatvorenim krajevima i sjenčenjem."""
     glPushMatrix()
     if axis == "z":
         glRotatef(90.0, 1.0, 0.0, 0.0)
@@ -111,7 +129,6 @@ def _draw_cylinder(radius, height, rgba, segments=20, axis="y", capped=True):
     glEnd()
 
     if capped:
-        # Gornji poklopac
         glColor4f(min(1.0, r * 1.08), min(1.0, g * 1.08), min(1.0, b * 1.08), a)
         glBegin(GL_TRIANGLE_FAN)
         glVertex3f(0.0, half_h, 0.0)
@@ -120,7 +137,6 @@ def _draw_cylinder(radius, height, rgba, segments=20, axis="y", capped=True):
             glVertex3f(math.cos(ang) * radius, half_h, math.sin(ang) * radius)
         glEnd()
 
-        # Donji poklopac
         glColor4f(min(1.0, r * 0.72), min(1.0, g * 0.72), min(1.0, b * 0.72), a)
         glBegin(GL_TRIANGLE_FAN)
         glVertex3f(0.0, -half_h, 0.0)
@@ -132,7 +148,7 @@ def _draw_cylinder(radius, height, rgba, segments=20, axis="y", capped=True):
     glPopMatrix()
 
 
-def _draw_segment_between(p0, p1, radius, rgba, segments=14):
+def _draw_segment_between(p0, p1, radius, rgba, segments=12):
     """Crtanje cilindra tačno između dve 3D tačke p0 i p1."""
     dx = p1[0] - p0[0]
     dy = p1[1] - p0[1]
@@ -146,9 +162,7 @@ def _draw_segment_between(p0, p1, radius, rgba, segments=14):
     mz = (p0[2] + p1[2]) * 0.5
 
     horiz = math.hypot(dx, dz)
-    # Ugao od +Y ose (0, 1, 0) ka vektoru (dx, dy, dz)
     tilt_deg = math.degrees(math.atan2(horiz, dy))
-    # Smer u XZ ravni (0 radijana = +Z)
     yaw_deg = math.degrees(math.atan2(dx, dz))
 
     glPushMatrix()
@@ -158,59 +172,108 @@ def _draw_segment_between(p0, p1, radius, rgba, segments=14):
     _draw_cylinder(radius, length, rgba, segments=segments, axis="y", capped=True)
     glPopMatrix()
 
-def _draw_rugged_tripod(frame_rgba, dark_rgba, rust_rgba, battery_rgba):
+
+def _render_rugged_tripod(frame_rgba, dark_rgba, rust_rgba, battery_rgba):
     """Teški tripod sa precizno spojenim nogama na tlu, poprečnim ojačanjima i baterijom."""
     hub_y = 0.38
     foot_y = 0.03
     foot_r = 0.52
 
-    # Centralna glava tronošca i prsten za zaključavanje
     glPushMatrix()
     glTranslatef(0.0, hub_y, 0.0)
-    _draw_cylinder(0.14, 0.14, dark_rgba, segments=20, axis="y")
-    _draw_cylinder(0.165, 0.04, frame_rgba, segments=20, axis="y")
+    _draw_cylinder(0.14, 0.14, dark_rgba, segments=14, axis="y")
+    _draw_cylinder(0.165, 0.04, frame_rgba, segments=14, axis="y")
     glPopMatrix()
 
-    # Donja teška kutija / akumulator ispod tronošca + nosač
     _draw_box((0.0, 0.28, 0.0), (0.10, 0.06, 0.10), dark_rgba)
     _draw_box((0.0, 0.17, 0.0), (0.23, 0.16, 0.19), battery_rgba)
-    # Ojačanja i upozoravajući/survival detalj na kutiji
     _draw_box((0.0, 0.245, 0.0), (0.245, 0.025, 0.205), dark_rgba)
     _draw_box((0.0, 0.10, 0.0), (0.245, 0.025, 0.205), dark_rgba)
     _draw_box((0.0, 0.18, 0.102), (0.10, 0.05, 0.015), rust_rgba)
 
-    # Tri noge tronošca (0°, 120°, 240°) povezano od centralnog prstena do stopice na y=foot_y
     for angle_deg in (0.0, 120.0, 240.0):
         glPushMatrix()
         glRotatef(angle_deg, 0.0, 1.0, 0.0)
 
         top_pt = (0.0, hub_y - 0.02, 0.11)
         bot_pt = (0.0, foot_y, foot_r)
+        _draw_segment_between(top_pt, bot_pt, radius=0.036, rgba=frame_rgba, segments=12)
 
-        # Glavna cev noge
-        _draw_segment_between(top_pt, bot_pt, radius=0.036, rgba=frame_rgba, segments=14)
-
-        # Unutrašnja ojačavajuća šipka / amortizer
         mid_top = (0.0, hub_y - 0.03, 0.09)
         mid_bot = (0.0, (hub_y + foot_y) * 0.52, foot_r * 0.56)
-        _draw_segment_between(mid_top, mid_bot, radius=0.022, rgba=dark_rgba, segments=12)
+        _draw_segment_between(mid_top, mid_bot, radius=0.022, rgba=dark_rgba, segments=10)
 
-        # Poprečna spona između noge i centralnog donjeg nosača
         brace_start = (0.0, 0.20, 0.06)
         brace_end = (0.0, 0.18, foot_r * 0.54)
         _draw_segment_between(brace_start, brace_end, radius=0.020, rgba=dark_rgba, segments=10)
 
-        # Šira stopica sa kandžom/zarezom na tlu
         _draw_box((0.0, 0.025, foot_r), (0.16, 0.05, 0.18), dark_rgba)
         _draw_box((0.0, 0.055, foot_r), (0.10, 0.025, 0.12), rust_rgba)
 
         glPopMatrix()
 
 
+def _render_turret_head_and_barrel(frame_rgba, dark_rgba, steel_rgba, shield_rgba, ammo_rgba, bullet_rgba, rust_rgba):
+    """Kupola i cev u lokalnim koordinatama oko (0, 0.45, 0) (bez recoil translacije)."""
+    _draw_cylinder(0.11, 0.12, dark_rgba, segments=14, axis="y")
+    _draw_box((0.0, 0.10, 0.02), (0.18, 0.05, 0.24), dark_rgba)
+    _draw_box((0.0, 0.17, 0.02), (0.19, 0.16, 0.36), frame_rgba)
+
+    _draw_box(
+        (0.0, 0.19, 0.22),
+        (0.36, 0.22, 0.035),
+        shield_rgba,
+        rot_deg=(-10.0, 0.0, 0.0),
+    )
+    _draw_box(
+        (0.0, 0.24, 0.232),
+        (0.34, 0.03, 0.02),
+        dark_rgba,
+        rot_deg=(-10.0, 0.0, 0.0),
+    )
+    _draw_box(
+        (0.0, 0.12, 0.215),
+        (0.34, 0.03, 0.02),
+        dark_rgba,
+        rot_deg=(-10.0, 0.0, 0.0),
+    )
+
+    _draw_box((0.0, 0.265, 0.01), (0.15, 0.035, 0.26), steel_rgba)
+    _draw_box((0.0, 0.295, 0.14), (0.04, 0.04, 0.04), rust_rgba)
+    _draw_box((0.0, 0.305, -0.15), (0.14, 0.07, 0.05), dark_rgba)
+
+    _draw_box((-0.17, 0.12, -0.03), (0.12, 0.16, 0.18), ammo_rgba)
+    _draw_box((-0.17, 0.205, -0.03), (0.13, 0.025, 0.19), dark_rgba)
+    _draw_box((-0.17, 0.035, -0.03), (0.13, 0.025, 0.19), dark_rgba)
+
+    for i in range(6):
+        t = i / 5.0
+        bx = -0.14 + t * 0.085
+        by = 0.18 + math.sin(t * math.pi * 0.85) * 0.045
+        bz = 0.03 + t * 0.04
+        _draw_box((bx, by, bz), (0.032, 0.028, 0.028), bullet_rgba)
+
+    glPushMatrix()
+    glTranslatef(0.0, 0.16, 0.44)
+    _draw_cylinder(0.036, 0.52, steel_rgba, segments=14, axis="z")
+    glPopMatrix()
+
+    for rz in (0.28, 0.42, 0.56):
+        glPushMatrix()
+        glTranslatef(0.0, 0.16, rz)
+        _draw_cylinder(0.052, 0.038, dark_rgba, segments=14, axis="z")
+        glPopMatrix()
+
+    glPushMatrix()
+    glTranslatef(0.0, 0.16, 0.72)
+    _draw_cylinder(0.058, 0.11, dark_rgba, segments=14, axis="z")
+    glPopMatrix()
+
+
 def _draw_muzzle_flash(z_pos, alpha=1.0):
     """Izrazit bljesak na vrhu cevi pri opaljenju."""
     glPushMatrix()
-    glTranslatef(0.0, 0.0, z_pos)
+    glTranslatef(0.0, 0.16, z_pos)
 
     glColor4f(1.0, 0.78, 0.18, alpha)
     glBegin(GL_LINES)
@@ -257,7 +320,6 @@ def draw_portable_turret(entity, alpha=1.0, tint=None, tint_strength=0.0):
         or recoil > 0.08
     )
 
-    # Rugged post-apokaliptična paleta (čelik, tamno gvožđe, maslinasta kutija, zarđali/crveni akcenti)
     frame_rgba = _rgba(base, alpha, tint, tint_strength)
     dark_rgba = _rgba(
         (max(0.06, base[0] * 0.50), max(0.06, base[1] * 0.50), max(0.06, base[2] * 0.54)),
@@ -281,93 +343,66 @@ def draw_portable_turret(entity, alpha=1.0, tint=None, tint_strength=0.0):
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
+    can_cache = not use_blend and (tint is None or tint_strength <= 0.0)
+    cache_key = (
+        round(float(base[0]), 4),
+        round(float(base[1]), 4),
+        round(float(base[2]), 4),
+    )
+
     glPushMatrix()
     glTranslatef(float(pos[0]), float(pos[1]) - sy * 0.5, float(pos[2]))
     glScalef(uniform_scale, sy, uniform_scale)
 
-    # 1. Tronožac i donja oprema
-    _draw_rugged_tripod(frame_rgba, dark_rgba, rust_rgba, ammo_rgba)
+    if can_cache:
+        tripod_dl = _TRIPOD_LIST_CACHE.get(cache_key)
+        if tripod_dl is None:
+            tripod_dl = glGenLists(1)
+            glNewList(tripod_dl, GL_COMPILE)
+            _render_rugged_tripod(frame_rgba, dark_rgba, rust_rgba, ammo_rgba)
+            glEndList()
+            _TRIPOD_LIST_CACHE[cache_key] = tripod_dl
+        glCallList(tripod_dl)
+    else:
+        _render_rugged_tripod(frame_rgba, dark_rgba, rust_rgba, ammo_rgba)
 
-    # 2. Rotirajuća kupola / mitraljez (okreće se oko Y ose ka meti; cev ide u +Z)
     glPushMatrix()
-    glTranslatef(0.0, 0.45, 0.0)
+    glTranslatef(0.0, 0.45, -recoil_offset)
     glRotatef(aim_yaw_deg, 0.0, 1.0, 0.0)
 
-    # Obrtni ležaj i kolevka mitraljeza
-    _draw_cylinder(0.11, 0.12, dark_rgba, segments=20, axis="y")
-    _draw_box((0.0, 0.10, 0.02), (0.18, 0.05, 0.24), dark_rgba)
+    if can_cache:
+        head_dl = _HEAD_LIST_CACHE.get(cache_key)
+        if head_dl is None:
+            head_dl = glGenLists(1)
+            glNewList(head_dl, GL_COMPILE)
+            _render_turret_head_and_barrel(
+                frame_rgba,
+                dark_rgba,
+                steel_rgba,
+                shield_rgba,
+                ammo_rgba,
+                bullet_rgba,
+                rust_rgba,
+            )
+            glEndList()
+            _HEAD_LIST_CACHE[cache_key] = head_dl
+        glCallList(head_dl)
+    else:
+        _render_turret_head_and_barrel(
+            frame_rgba,
+            dark_rgba,
+            steel_rgba,
+            shield_rgba,
+            ammo_rgba,
+            bullet_rgba,
+            rust_rgba,
+        )
 
-    # Glavno kućište mitraljeza
-    _draw_box((0.0, 0.17, 0.02), (0.19, 0.16, 0.36), frame_rgba)
-
-    # Zavareni oklopni štitnik ispred glave (nagnut blago unazad da odbija metke/krhotine)
-    _draw_box(
-        (0.0, 0.19, 0.22),
-        (0.36, 0.22, 0.035),
-        shield_rgba,
-        rot_deg=(-10.0, 0.0, 0.0),
-    )
-    # Ojačavajuće rebro na štitniku i donji prorez za cev
-    _draw_box(
-        (0.0, 0.24, 0.232),
-        (0.34, 0.03, 0.02),
-        dark_rgba,
-        rot_deg=(-10.0, 0.0, 0.0),
-    )
-    _draw_box(
-        (0.0, 0.12, 0.215),
-        (0.34, 0.03, 0.02),
-        dark_rgba,
-        rot_deg=(-10.0, 0.0, 0.0),
-    )
-
-    # Gornji poklopac, nišan i zadnja ručka za rukovanje
-    _draw_box((0.0, 0.265, 0.01), (0.15, 0.035, 0.26), steel_rgba)
-    _draw_box((0.0, 0.295, 0.14), (0.04, 0.04, 0.04), rust_rgba)      # prednji nišan
-    _draw_box((0.0, 0.305, -0.15), (0.14, 0.07, 0.05), dark_rgba)     # zadnja ručka
-
-    # Bočna kutija za municiju (-X) i zakrivljeni redenik ka kućištu
-    _draw_box((-0.17, 0.12, -0.03), (0.12, 0.16, 0.18), ammo_rgba)
-    _draw_box((-0.17, 0.205, -0.03), (0.13, 0.025, 0.19), dark_rgba)
-    _draw_box((-0.17, 0.035, -0.03), (0.13, 0.025, 0.19), dark_rgba)
-
-    for i in range(6):
-        t = i / 5.0
-        bx = -0.14 + t * 0.085
-        by = 0.18 + math.sin(t * math.pi * 0.85) * 0.045
-        bz = 0.03 + t * 0.04
-        _draw_box((bx, by, bz), (0.032, 0.028, 0.028), bullet_rgba)
-
-    # 3. Teška cev sa trzajem (-Z pri recoil-u)
-    glPushMatrix()
-    glTranslatef(0.0, 0.16, -recoil_offset)
-
-    # Glavna čelična cev
-    glPushMatrix()
-    glTranslatef(0.0, 0.0, 0.44)
-    _draw_cylinder(0.036, 0.52, steel_rgba, segments=20, axis="z")
-    glPopMatrix()
-
-    # Prstenasta ojačanja / rebra duž cevi
-    for rz in (0.28, 0.42, 0.56):
-        glPushMatrix()
-        glTranslatef(0.0, 0.0, rz)
-        _draw_cylinder(0.052, 0.038, dark_rgba, segments=20, axis="z")
-        glPopMatrix()
-
-    # Teška kočnica na vrhu cevi (muzzle brake)
-    glPushMatrix()
-    glTranslatef(0.0, 0.0, 0.72)
-    _draw_cylinder(0.058, 0.11, dark_rgba, segments=20, axis="z")
-    glPopMatrix()
-
-    # 4. Muzzle flash
     if is_firing:
         _draw_muzzle_flash(z_pos=0.80, alpha=alpha)
 
-    glPopMatrix()  # kraj cevi + recoil
-    glPopMatrix()  # kraj kupole
-    glPopMatrix()  # kraj celog turret-a
+    glPopMatrix()
+    glPopMatrix()
 
     if use_blend:
         glDisable(GL_BLEND)

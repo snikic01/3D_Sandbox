@@ -8,7 +8,9 @@ import numpy as np
 import pygame
 from OpenGL.GL import (
     GL_BLEND,
+    GL_COLOR_ARRAY,
     GL_COMPILE,
+    GL_FLOAT,
     GL_LINE_LOOP,
     GL_LINEAR,
     GL_MODULATE,
@@ -18,6 +20,7 @@ from OpenGL.GL import (
     GL_RGBA,
     GL_SRC_ALPHA,
     GL_TEXTURE_2D,
+    GL_TEXTURE_COORD_ARRAY,
     GL_TEXTURE_ENV,
     GL_TEXTURE_ENV_MODE,
     GL_TEXTURE_MAG_FILTER,
@@ -25,16 +28,21 @@ from OpenGL.GL import (
     GL_TEXTURE_WRAP_S,
     GL_TEXTURE_WRAP_T,
     GL_UNSIGNED_BYTE,
+    GL_VERTEX_ARRAY,
     glBegin,
     glBindTexture,
     glBlendFunc,
     glCallList,
     glColor3f,
     glColor4f,
+    glColorPointer,
     glDeleteLists,
     glDeleteTextures,
     glDisable,
+    glDisableClientState,
+    glDrawArrays,
     glEnable,
+    glEnableClientState,
     glEnd,
     glEndList,
     glGenLists,
@@ -43,10 +51,12 @@ from OpenGL.GL import (
     glNewList,
     glNormal3f,
     glTexCoord2f,
+    glTexCoordPointer,
     glTexEnvi,
     glTexImage2D,
     glTexParameteri,
     glVertex3f,
+    glVertexPointer,
 )
 
 GROUND_TYPES: tuple[str, ...] = ("grass", "dirt", "rock", "zombie_sludge")
@@ -76,7 +86,6 @@ def _tileable_value_noise(size: int, period: int, rng: np.random.Generator) -> n
 
     fx = coords - np.floor(coords)
     fy = coords - np.floor(coords)
-    # Smoothstep interpolacija
     sx = fx * fx * (3.0 - 2.0 * fx)
     sy = fy * fy * (3.0 - 2.0 * fy)
 
@@ -94,18 +103,17 @@ def _tileable_value_noise(size: int, period: int, rng: np.random.Generator) -> n
 
 
 def _make_procedural_texture(ground_type: str, size: int = 256) -> pygame.Surface:
-    """Pravi detaljnu, tileable teksturu za podlogu u numpy-ju."""
+    """Pravi detaljnu, tileable 256x256 teksturu potpuno vektorizovano u numpy-ju."""
     seed = sum((idx + 1) * ord(ch) for idx, ch in enumerate(ground_type)) + 1337
     rng = np.random.default_rng(seed)
 
-    # Višeslojni šum (različite frekvencije za prirodan reljef teksture)
     n_coarse = _tileable_value_noise(size, 8, rng)
     n_medium = _tileable_value_noise(size, 24, rng)
     n_fine = _tileable_value_noise(size, 64, rng)
     n_grain = rng.random((size, size), dtype=np.float32)
 
     fbm = 0.50 * n_coarse + 0.30 * n_medium + 0.14 * n_fine + 0.06 * n_grain
-    centered = (fbm - 0.5) * 2.0  # [-1, 1]
+    centered = (fbm - 0.5) * 2.0
 
     base_r, base_g, base_b = _GROUND_BASE_RGB.get(ground_type, (90, 120, 80))
     r = base_r + centered * 34.0
@@ -113,19 +121,17 @@ def _make_procedural_texture(ground_type: str, size: int = 256) -> pygame.Surfac
     b = base_b + centered * 34.0
 
     if ground_type == "grass":
-        # Suptilne vlati i mrlje različitih nijansi trave
         patches = (_tileable_value_noise(size, 12, rng) - 0.5) * 28.0
-        r += patches * 0.55 - centered * 6.0
-        g += patches * 1.15 + centered * 10.0
-        b += patches * 0.40 - centered * 5.0
+        blades = np.sin((np.arange(size)[None, :] / float(size)) * math.pi * 64.0 + n_fine * 6.0) * 6.0
+        r += patches * 0.55 - centered * 6.0 + blades * 0.3
+        g += patches * 1.15 + centered * 10.0 + blades
+        b += patches * 0.40 - centered * 5.0 + blades * 0.2
     elif ground_type == "dirt":
-        # Zemlja sa kamenčićima i toplijom teksturom
         pebbles = np.clip((n_fine - 0.68) * 3.2, 0.0, 1.0)
         r += centered * 12.0 + pebbles * 26.0
         g += centered * 8.0 + pebbles * 18.0
         b += centered * 4.0 + pebbles * 10.0
     elif ground_type == "rock":
-        # Izraženi stenski slojevi i pukotine
         strata = np.sin((np.arange(size)[:, None] / float(size)) * math.pi * 10.0 + n_medium * 4.5)
         cracks = np.clip(1.0 - np.abs(n_medium - 0.5) * 18.0, 0.0, 1.0)
         shade_delta = centered * 28.0 + strata * 14.0 - cracks * 38.0
@@ -133,7 +139,6 @@ def _make_procedural_texture(ground_type: str, size: int = 256) -> pygame.Surfac
         g += shade_delta + 2.0
         b += shade_delta + 5.0
     else:  # zombie_sludge
-        # Toksični mulj sa svetlijim/tamnijim "mehurićima" i prstenovima
         bubbles = np.clip((n_medium - 0.62) * 2.8, 0.0, 1.0)
         rings = np.sin(bubbles * math.pi * 2.0) * 18.0
         r += centered * 14.0 - bubbles * 14.0 + rings * 0.4
@@ -146,48 +151,11 @@ def _make_procedural_texture(ground_type: str, size: int = 256) -> pygame.Surfac
     rgba[..., 2] = np.clip(b, 0, 255).astype(np.uint8)
     rgba[..., 3] = 255
 
-    surf = pygame.image.frombuffer(rgba.tobytes(), (size, size), "RGBA").copy()
-
-    # Dodatni sitni potezi za još oštriji karakter podloge
-    for i in range(260):
-        h1 = ((seed * 1103515245 + i * 12345) >> 16) & 0xFFFF
-        h2 = ((seed * 214013 + i * 2531011) >> 16) & 0xFFFF
-        px = h1 % size
-        py = h2 % size
-        delta = ((h1 ^ h2) % 25) - 12
-
-        if ground_type == "grass":
-            pygame.draw.line(
-                surf,
-                (
-                    max(0, min(255, base_r + delta // 2)),
-                    max(0, min(255, base_g + delta + 6)),
-                    max(0, min(255, base_b + delta // 3)),
-                ),
-                (px, py),
-                (px + (delta % 3) - 1, py - 4),
-                1,
-            )
-        elif ground_type == "rock":
-            s = max(0, min(255, base_r + delta * 2))
-            pygame.draw.line(surf, (s, s + 2, min(255, s + 5)), (px, py), (px + 4, py + 2), 1)
-        elif ground_type == "zombie_sludge":
-            pygame.draw.circle(
-                surf,
-                (
-                    max(0, min(255, base_r + delta // 2)),
-                    max(0, min(255, base_g + delta + 12)),
-                    max(0, min(255, max(0, base_b - 8 + delta // 3))),
-                ),
-                (px, py),
-                1 + (i % 2),
-            )
-
-    return surf
+    return pygame.image.frombuffer(rgba.tobytes(), (size, size), "RGBA").copy()
 
 
 class TerrainSystem:
-    """Drži podatke podloge i vode, grupisanje po tipu podloge (Varijanta B) i OpenGL render."""
+    """Drži podatke podloge i vode, grupisanje po tipu podloge i brz OpenGL render."""
 
     def __init__(
         self,
@@ -196,8 +164,8 @@ class TerrainSystem:
         tile_size: float = 2.0,
         default_ground: str = "grass",
         water_level: float = 0.04,
-        min_height_shade: float = 0.68,
-        max_height_shade: float = 1.26,
+        min_height_shade: float = 0.64,
+        max_height_shade: float = 1.16,
     ):
         self.width = max(8, int(width))
         self.depth = max(8, int(depth))
@@ -213,10 +181,11 @@ class TerrainSystem:
 
         total = self.width * self.depth
         self.ground_types: list[str] = [self.default_ground] * total
-        self.water: list[int] = [0] * total  # 0 = nema vode, 1 = voda
+        self.water: list[int] = [0] * total
 
         self._textures: dict[str, int] = {}
-        self._batch_lists: dict[str, int] = {}
+        # Svaki unos: (verts_np, uvs_np, colors_np, vertex_count)
+        self._ground_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, int]] = {}
         self._water_list: int | None = None
         self._dirty_batches: bool = True
         self._dirty_water: bool = True
@@ -304,22 +273,11 @@ class TerrainSystem:
         tx, tz = tile
         return self.water[tz * self.width + tx] == 1
 
-    def _height_shade_multiplier(self, h: float, min_h: float, max_h: float) -> float:
-        """Vraća faktor osvetljenja: tamnije niže, svetlije ka vrhu."""
-        span = max_h - min_h
-        if span <= 1e-5:
-            return 1.0
-        t = (float(h) - min_h) / span
-        t = max(0.0, min(1.0, t))
-        # Blaga kriva da i niži brežuljci i vrhovi budu jasno čitljivi
-        curved = t * t * (3.0 - 2.0 * t)
-        return self.min_height_shade + curved * (self.max_height_shade - self.min_height_shade)
-
     def apply_brush(
         self,
         world_x: float,
         world_z: float,
-        mode: str,  # "paint_ground" | "paint_water" | "erase_water" | "raise_height" | "lower_height"
+        mode: str,
         ground_type: str = "grass",
         radius_tiles: int = 1,
     ) -> bool:
@@ -408,71 +366,90 @@ class TerrainSystem:
             self._textures[g_type] = tex_id
 
     def _rebuild_ground_batches(self):
-        """Varijanta B: grupisanje pločica po tipu podloge u display liste sa gradijentom visine."""
-        for dl in self._batch_lists.values():
-            if dl:
-                glDeleteLists(dl, 1)
-        self._batch_lists.clear()
+        """Vektorizovana izgradnja nizova temena, UV koordinata i visinskog gradijenta."""
+        self._ground_arrays.clear()
 
-        grouped_indices: dict[str, list[int]] = {g: [] for g in GROUND_TYPES}
-        for idx, g_type in enumerate(self.ground_types):
-            grouped_indices.setdefault(g_type, []).append(idx)
+        h_grid = np.asarray(self.heights, dtype=np.float32).reshape(self.vertex_d, self.vertex_w)
+        min_h = float(h_grid.min())
+        max_h = float(h_grid.max())
+        span = max_h - min_h
+        if span <= 1e-5:
+            shade_grid = np.ones_like(h_grid, dtype=np.float32)
+        else:
+            t = np.clip((h_grid - min_h) / span, 0.0, 1.0)
+            curved = t * t * (3.0 - 2.0 * t)
+            shade_grid = (self.min_height_shade + curved * (self.max_height_shade - self.min_height_shade)).astype(
+                np.float32
+            )
 
-        ts = self.tile_size
-        ox = self.origin_x
-        oz = self.origin_z
-        vw = self.vertex_w
-        uv_scale = 0.5  # Svaka pločica pokriva pola ponavljanja teksture za gušće detalje
+        ts = np.float32(self.tile_size)
+        ox = np.float32(self.origin_x)
+        oz = np.float32(self.origin_z)
+        uv_scale = np.float32(0.5)
 
-        min_h = min(self.heights) if self.heights else 0.0
-        max_h = max(self.heights) if self.heights else 0.0
+        tx_1d = np.arange(self.width, dtype=np.int32)
+        tz_1d = np.arange(self.depth, dtype=np.int32)
+        tx_2d, tz_2d = np.meshgrid(tx_1d, tz_1d)  # oblik (depth, width)
 
-        for g_type, indices in grouped_indices.items():
-            if not indices:
+        x0 = ox + tx_2d.astype(np.float32) * ts
+        x1 = x0 + ts
+        z0 = oz + tz_2d.astype(np.float32) * ts
+        z1 = z0 + ts
+
+        h00 = h_grid[:-1, :-1]
+        h10 = h_grid[:-1, 1:]
+        h11 = h_grid[1:, 1:]
+        h01 = h_grid[1:, :-1]
+
+        s00 = shade_grid[:-1, :-1]
+        s10 = shade_grid[:-1, 1:]
+        s11 = shade_grid[1:, 1:]
+        s01 = shade_grid[1:, :-1]
+
+        u0 = tx_2d.astype(np.float32) * uv_scale
+        u1 = (tx_2d.astype(np.float32) + 1.0) * uv_scale
+        v0 = tz_2d.astype(np.float32) * uv_scale
+        v1 = (tz_2d.astype(np.float32) + 1.0) * uv_scale
+
+        # Svaka pločica ima 4 temena: (x0, h01, z1), (x1, h11, z1), (x1, h10, z0), (x0, h00, z0)
+        all_verts = np.stack(
+            [
+                np.stack([x0, h01, z1], axis=-1),
+                np.stack([x1, h11, z1], axis=-1),
+                np.stack([x1, h10, z0], axis=-1),
+                np.stack([x0, h00, z0], axis=-1),
+            ],
+            axis=2,
+        ).reshape(-1, 3)
+
+        all_uvs = np.stack(
+            [
+                np.stack([u0, v1], axis=-1),
+                np.stack([u1, v1], axis=-1),
+                np.stack([u1, v0], axis=-1),
+                np.stack([u0, v0], axis=-1),
+            ],
+            axis=2,
+        ).reshape(-1, 2)
+
+        all_shades = np.stack([s01, s11, s10, s00], axis=2).reshape(-1, 1)
+        all_colors = np.repeat(all_shades, 3, axis=1).astype(np.float32)
+
+        # Podeli po tipu podloge (svaka pločica = 4 temena)
+        flat_grounds = self.ground_types
+        by_type: dict[str, list[int]] = {g: [] for g in GROUND_TYPES}
+        for tile_idx, g_type in enumerate(flat_grounds):
+            by_type.setdefault(g_type, []).append(tile_idx)
+
+        for g_type, tile_indices in by_type.items():
+            if not tile_indices:
                 continue
-            dl = glGenLists(1)
-            glNewList(dl, GL_COMPILE)
-            glBegin(GL_QUADS)
-            glNormal3f(0.0, 1.0, 0.0)
-            for idx in indices:
-                tx = idx % self.width
-                tz = idx // self.width
-                x0 = ox + tx * ts
-                x1 = x0 + ts
-                z0 = oz + tz * ts
-                z1 = z0 + ts
-
-                h00 = self.heights[tz * vw + tx]
-                h10 = self.heights[tz * vw + (tx + 1)]
-                h11 = self.heights[(tz + 1) * vw + (tx + 1)]
-                h01 = self.heights[(tz + 1) * vw + tx]
-
-                u0, u1 = tx * uv_scale, (tx + 1) * uv_scale
-                v0, v1 = tz * uv_scale, (tz + 1) * uv_scale
-
-                s01 = self._height_shade_multiplier(h01, min_h, max_h)
-                s11 = self._height_shade_multiplier(h11, min_h, max_h)
-                s10 = self._height_shade_multiplier(h10, min_h, max_h)
-                s00 = self._height_shade_multiplier(h00, min_h, max_h)
-
-                glColor3f(s01, s01, s01)
-                glTexCoord2f(u0, v1)
-                glVertex3f(x0, h01, z1)
-
-                glColor3f(s11, s11, s11)
-                glTexCoord2f(u1, v1)
-                glVertex3f(x1, h11, z1)
-
-                glColor3f(s10, s10, s10)
-                glTexCoord2f(u1, v0)
-                glVertex3f(x1, h10, z0)
-
-                glColor3f(s00, s00, s00)
-                glTexCoord2f(u0, v0)
-                glVertex3f(x0, h00, z0)
-            glEnd()
-            glEndList()
-            self._batch_lists[g_type] = dl
+            t_arr = np.asarray(tile_indices, dtype=np.int32)
+            v_indices = np.column_stack([t_arr * 4, t_arr * 4 + 1, t_arr * 4 + 2, t_arr * 4 + 3]).reshape(-1)
+            verts_sub = np.ascontiguousarray(all_verts[v_indices], dtype=np.float32)
+            uvs_sub = np.ascontiguousarray(all_uvs[v_indices], dtype=np.float32)
+            cols_sub = np.ascontiguousarray(all_colors[v_indices], dtype=np.float32)
+            self._ground_arrays[g_type] = (verts_sub, uvs_sub, cols_sub, int(verts_sub.shape[0]))
 
         self._dirty_batches = False
 
@@ -515,7 +492,7 @@ class TerrainSystem:
         self._dirty_water = False
 
     def render(self):
-        """Iscrtava teksturisane grupe podloge (B varijanta), a zatim sloj vode."""
+        """Iscrtava teksturisane grupe podloge preko vertex nizova, a zatim sloj vode."""
         self._ensure_textures()
         if self._dirty_batches:
             self._rebuild_ground_batches()
@@ -524,17 +501,28 @@ class TerrainSystem:
 
         glEnable(GL_TEXTURE_2D)
         glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE)
-        glColor3f(1.0, 1.0, 1.0)
+        glNormal3f(0.0, 1.0, 0.0)
 
-        for g_type, dl in self._batch_lists.items():
+        glEnableClientState(GL_VERTEX_ARRAY)
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY)
+        glEnableClientState(GL_COLOR_ARRAY)
+
+        for g_type, (verts_sub, uvs_sub, cols_sub, v_count) in self._ground_arrays.items():
+            if v_count <= 0:
+                continue
             tex_id = self._textures.get(g_type)
             if tex_id:
                 glBindTexture(GL_TEXTURE_2D, tex_id)
-            glCallList(dl)
+            glVertexPointer(3, GL_FLOAT, 0, verts_sub)
+            glTexCoordPointer(2, GL_FLOAT, 0, uvs_sub)
+            glColorPointer(3, GL_FLOAT, 0, cols_sub)
+            glDrawArrays(GL_QUADS, 0, v_count)
 
+        glDisableClientState(GL_COLOR_ARRAY)
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY)
+        glDisableClientState(GL_VERTEX_ARRAY)
         glDisable(GL_TEXTURE_2D)
 
-        # Sloj vode sa providnošću
         if self._water_list:
             glEnable(GL_BLEND)
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
@@ -584,10 +572,7 @@ class TerrainSystem:
         glLineWidth(1.0)
 
     def dispose(self):
-        for dl in self._batch_lists.values():
-            if dl:
-                glDeleteLists(dl, 1)
-        self._batch_lists.clear()
+        self._ground_arrays.clear()
 
         if self._water_list:
             glDeleteLists(self._water_list, 1)
