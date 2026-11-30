@@ -1,13 +1,14 @@
 from types import SimpleNamespace
-from pygame.locals import K_f, K_t
+from pygame.locals import K_f, K_g, K_r, K_t, K_u, K_v, K_w
 
 from core.picking import screen_to_ground_xz
 from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_ghost_building
 from renderer.turret_renderer import draw_portable_turret
-from world.buildings import Building
+from world.buildings import Building, _default_wall_size
 from world.factions import get_slot_spec
 from world.placement import has_build_obstruction
+from world.units.gate import toggle_gate, upgrade_to_gate
 
 
 def _entity_faction_color(entity, fallback):
@@ -21,10 +22,11 @@ def _entity_faction_color(entity, fallback):
 
 
 class BuildController:
-    """Upravlja režimom gradnje, preview-om zgrade na podlozi i kreiranjem novih zgrada."""
+    """Upravlja režimom gradnje, preview-om zgrade na podlozi, kreiranjem zgrada i akcijama zida/kapije."""
 
     def __init__(self):
         self.pending_build_type = None
+        self.pending_wall_orientation = "horizontal"
         self.building_counter = 1
 
     @property
@@ -37,11 +39,39 @@ class BuildController:
     def toggle_build_type(self, btype):
         self.pending_build_type = None if self.pending_build_type == btype else btype
 
+    def toggle_wall_orientation(self):
+        self.pending_wall_orientation = (
+            "vertical" if self.pending_wall_orientation == "horizontal" else "horizontal"
+        )
+        return self.pending_wall_orientation
+
     def can_entity_build(self, entity):
         return entity is not None and getattr(entity, "can_build", False)
 
+    def _is_selected_wall(self, entity):
+        return isinstance(entity, Building) and getattr(entity, "building_type", None) == "wall"
+
+    def _apply_wall_action(self, wall_entity, action_id):
+        if not self._is_selected_wall(wall_entity):
+            return False
+        if action_id == "upgrade_gate":
+            return upgrade_to_gate(wall_entity)
+        if action_id == "toggle_gate":
+            return toggle_gate(wall_entity)
+        return False
+
     def handle_key(self, key, selected_entity):
-        """Vraća True ako je taster iskorišćen za akciju gradnje."""
+        """Vraća True ako je taster iskorišćen za akciju gradnje ili zida/kapije."""
+        if self.is_active and self.pending_build_type == "wall" and key in (K_r, K_v):
+            self.toggle_wall_orientation()
+            return True
+
+        if self._is_selected_wall(selected_entity):
+            if key == K_u:
+                return self._apply_wall_action(selected_entity, "upgrade_gate")
+            if key == K_g:
+                return self._apply_wall_action(selected_entity, "toggle_gate")
+
         if not self.can_entity_build(selected_entity):
             return False
 
@@ -51,27 +81,41 @@ class BuildController:
         if key == K_t:
             self.toggle_build_type("turret")
             return True
+        if key == K_w:
+            self.toggle_build_type("wall")
+            return True
         return False
 
     def handle_hud_click(self, hud, mx, my, selected_entity):
-        """Vraća True ako je klik pao na dugme za gradnju u HUD-u."""
-        if not self.can_entity_build(selected_entity):
+        """Vraća True ako je klik pao na dugme u HUD-u."""
+        chosen = hud.handle_hud_click(mx, my)
+        if chosen is None:
             return False
 
-        chosen = hud.handle_hud_click(mx, my)
-        if chosen is not None:
+        if chosen in ("upgrade_gate", "toggle_gate"):
+            if self._is_selected_wall(selected_entity):
+                return self._apply_wall_action(selected_entity, chosen)
+            return False
+
+        if self.can_entity_build(selected_entity):
             self.toggle_build_type(chosen)
             return True
         return False
 
     def get_specs(self, btype, builder=None):
-        default_col = (0.90, 0.45, 0.25) if btype == "turret" else (0.42, 0.31, 0.20)
+        default_col = (0.88, 0.44, 0.24) if btype == "turret" else (0.42, 0.31, 0.20)
         col = _entity_faction_color(builder, default_col)
         if btype == "turret":
             return {
                 "size": (1.2, 1.2, 1.2),
                 "ghost_color": col,
                 "name": f"Turret {self.building_counter}",
+            }
+        if btype == "wall":
+            return {
+                "size": _default_wall_size(self.pending_wall_orientation),
+                "ghost_color": (0.46, 0.50, 0.56),
+                "name": f"Zid {self.building_counter}",
             }
         return {
             "size": (4.0, 1.5, 4.0),
@@ -172,9 +216,14 @@ class BuildController:
                 slot_id = getattr(selected_entity, "slot_id", "p1") if selected_entity else "p1"
                 spec = get_slot_spec(slot_id)
                 team = getattr(selected_entity, "team", spec.default_team) if selected_entity else spec.default_team
-                color = _entity_faction_color(selected_entity, spec.color_rgb)
+                color = (
+                    (0.46, 0.50, 0.56)
+                    if self.pending_build_type == "wall"
+                    else _entity_faction_color(selected_entity, spec.color_rgb)
+                )
 
                 self.building_counter += 1
+                wall_orient = self.pending_wall_orientation if self.pending_build_type == "wall" else "horizontal"
                 new_building = Building(
                     name=specs["name"],
                     building_type=self.pending_build_type,
@@ -182,6 +231,7 @@ class BuildController:
                     size=size,
                     color=color,
                     team=team,
+                    orientation=wall_orient,
                 )
                 new_building.slot_id = spec.slot_id
                 entities.append(new_building)

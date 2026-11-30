@@ -4,27 +4,52 @@ from world.factions import are_entities_hostile
 from world.projectiles import Projectile
 
 
+def _default_wall_size(orientation: str) -> tuple[float, float, float]:
+    orient = (orientation or "horizontal").strip().lower()
+    if orient in ("vertical", "vert", "v", "z"):
+        return (0.75, 1.45, 3.4)
+    return (3.4, 1.45, 0.75)
+
+
 class Building(Entity):
-    """Građevina (farma ili turret) sa HP-om, armorom, prihodom ili automatskim napadom."""
+    """Građevina (farma, turret ili zid/kapija) sa HP-om, armorom, prihodom ili automatskim napadom."""
 
     def __init__(
         self,
         name="Građevina",
         building_type="farm",
-        pos=(3.0, 1.0, -3.0),
-        size=(2.0, 2.0, 2.0),
+        pos=(3.0, 0.725, -3.0),
+        size=None,
         color=None,
         team="player",
         max_hp=None,
         armor=None,
+        orientation="horizontal",
+        is_gate=False,
+        is_open=False,
     ):
         self.building_type = building_type
 
-        # Podrazumevana boja prema tipu zgrade ako nije prosleđena
-        if color is None:
-            color = (0.90, 0.45, 0.25) if building_type == "turret" else (0.30, 0.80, 0.50)
+        orient_norm = "vertical" if (orientation or "").strip().lower() in ("vertical", "vert", "v", "z") else "horizontal"
+        self.orientation = orient_norm
+        self.is_gate = bool(is_gate)
+        self.is_open = bool(is_open) if self.is_gate else False
+        self._gate_open_progress = 1.0 if self.is_open else 0.0
 
-        # Različiti početni parametri za odbrambenu kulu (turret) i ekonomsku zgradu (farm)
+        if size is None:
+            if building_type == "wall":
+                size = _default_wall_size(self.orientation)
+            else:
+                size = (2.0, 2.0, 2.0)
+
+        if color is None:
+            if building_type == "turret":
+                color = (0.88, 0.44, 0.24)
+            elif building_type == "wall":
+                color = (0.46, 0.50, 0.56) if not self.is_gate else (0.54, 0.44, 0.30)
+            else:
+                color = (0.30, 0.80, 0.50)
+
         if building_type == "turret":
             hp_val = 600.0 if max_hp is None else max_hp
             armor_val = 5.0 if armor is None else armor
@@ -34,6 +59,11 @@ class Building(Entity):
             self._attack_timer = 0.0
             self.aim_yaw = 0.0
             self.target = None
+        elif building_type == "wall":
+            base_wall_hp = 950.0 if self.is_gate else 550.0
+            base_wall_armor = 6.0 if self.is_gate else 4.0
+            hp_val = base_wall_hp if max_hp is None else max_hp
+            armor_val = base_wall_armor if armor is None else armor
         else:
             hp_val = 400.0 if max_hp is None else max_hp
             armor_val = 2.0 if armor is None else armor
@@ -55,26 +85,75 @@ class Building(Entity):
             armor=armor_val,
         )
 
+    @property
+    def is_passable(self) -> bool:
+        """Kapija propušta jedinice samo kada je upgrade-ovana i otvorena."""
+        return self.building_type == "wall" and self.is_gate and self.is_open
+
+    def set_orientation(self, orientation: str, adjust_size: bool = True):
+        orient_norm = "vertical" if (orientation or "").strip().lower() in ("vertical", "vert", "v", "z") else "horizontal"
+        self.orientation = orient_norm
+        if adjust_size and self.building_type == "wall":
+            sx, sy, sz = float(self.size[0]), float(self.size[1]), float(self.size[2])
+            if orient_norm == "horizontal" and sx < sz:
+                self.size = (sz, sy, sx)
+            elif orient_norm == "vertical" and sz < sx:
+                self.size = (sz, sy, sx)
+
+    def upgrade_to_gate(self, bonus_hp: float = 400.0, bonus_armor: float = 2.0) -> bool:
+        """Pretvara zid u kapiju sa dva vrata koja mogu da se otvaraju i zatvaraju."""
+        if self.building_type != "wall" or self.is_gate:
+            return False
+        self.is_gate = True
+        self.is_open = False
+        self._gate_open_progress = 0.0
+        self.max_hp = float(self.max_hp) + float(bonus_hp)
+        self.hp = min(self.max_hp, float(self.hp) + float(bonus_hp))
+        self.armor = float(self.armor) + float(bonus_armor)
+        if self.name.startswith("Zid") or self.name == "Građevina":
+            self.name = self.name.replace("Zid", "Kapija", 1) if self.name.startswith("Zid") else "Kapija"
+        self.color = (0.54, 0.44, 0.30)
+        return True
+
+    def set_gate_open(self, open_state: bool) -> bool:
+        if self.building_type != "wall" or not self.is_gate:
+            return False
+        self.is_open = bool(open_state)
+        return True
+
+    def toggle_gate(self) -> bool:
+        """Menja stanje otvoreno/zatvoreno ako je zid upgrade-ovan u kapiju."""
+        if self.building_type != "wall" or not self.is_gate:
+            return False
+        self.is_open = not self.is_open
+        return self.is_open
+
     def update(self, dt, all_entities=None):
-        """Ažurira zgradu: pokreće nestajanje ako je uništena, generiše prihod ili ispaljuje metak."""
+        """Ažurira zgradu: pokreće nestajanje ako je uništena, generiše prihod, ispaljuje metak ili animira kapiju."""
         if not self.is_alive:
             self.start_dying()
             self.update_dying(dt)
             return None
 
         if self.building_type == "farm":
-            # Periodično generisanje prihoda na svakih income_interval sekundi
             self._income_timer += dt
             if self._income_timer >= self.income_interval:
                 self._income_timer -= self.income_interval
                 return {"type": "income", "amount": self.income_amount, "team": self.team}
 
         elif self.building_type == "turret":
-            # Smanjuj cooldown napada i vrati novokreirani Projectile ako je kula opalila
             self._attack_timer = max(0.0, self._attack_timer - dt)
             self.target = None
             if all_entities:
                 return self._update_turret_combat(dt, all_entities)
+
+        elif self.building_type == "wall":
+            target_prog = 1.0 if (self.is_gate and self.is_open) else 0.0
+            anim_speed = 3.2
+            if self._gate_open_progress < target_prog:
+                self._gate_open_progress = min(target_prog, self._gate_open_progress + anim_speed * dt)
+            elif self._gate_open_progress > target_prog:
+                self._gate_open_progress = max(target_prog, self._gate_open_progress - anim_speed * dt)
 
         return None
 
@@ -83,7 +162,6 @@ class Building(Entity):
         nearest_enemy = None
         nearest_dist = self.attack_range
 
-        # Traži najbližeg živog neprijatelja unutar dometa kule (poštujući neutral_passive pravila)
         for other in all_entities:
             if other is self or not getattr(other, "is_alive", True) or getattr(other, "is_dying", False):
                 continue
@@ -99,12 +177,10 @@ class Building(Entity):
         if nearest_enemy is None:
             return None
 
-        # Okreni nišan kule ka meti u XZ ravni
         dx = float(nearest_enemy.pos[0] - self.pos[0])
         dz = float(nearest_enemy.pos[2] - self.pos[2])
         self.aim_yaw = math.atan2(dx, dz)
 
-        # Kada cooldown istekne, resetuj tajmer i ispali projektil umesto trenutne štete
         if self._attack_timer <= 0.0:
             self._attack_timer = self.attack_cooldown
             muzzle_pos = (

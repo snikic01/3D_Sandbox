@@ -5,9 +5,10 @@ import math
 class GridPathfinder:
     """Jednostavan A* pathfinder nad XZ mrežom za zaobilaženje zgrada i prepreka."""
 
-    def __init__(self, cell_size=0.5, bounds=(-25.0, 25.0, -25.0, 25.0)):
+    def __init__(self, cell_size=0.5, bounds=(-25.0, 25.0, -25.0, 25.0), max_expansions=4000):
         self.cell_size = float(cell_size)
         self.min_x, self.max_x, self.min_z, self.max_z = bounds
+        self.max_expansions = int(max_expansions)
 
     def world_to_grid(self, x: float, z: float):
         gx = int(math.floor((x - self.min_x) / self.cell_size))
@@ -20,7 +21,7 @@ class GridPathfinder:
         return wx, wz
 
     def _build_blocked_set(self, entities, mover, padding=0.45):
-        """Označava ćelije koje zauzimaju zgrade (ili druge entitete) kao neprohodne."""
+        """Označava ćelije koje zauzimaju neprohodne statične zgrade/zidove kao blokirane."""
         blocked = set()
         if not entities:
             return blocked
@@ -30,8 +31,9 @@ class GridPathfinder:
                 continue
             if not getattr(e, "visible", True) or not getattr(e, "is_alive", True) or getattr(e, "is_dying", False):
                 continue
+            if getattr(e, "is_passable", False):
+                continue
 
-            # U WC3 stilu prvo zaobilazimo statične objekte (zgrade), dok se pokretne jedinice razdvajaju lokalno
             is_static = float(getattr(e, "move_speed", 0.0)) <= 0.0
             if not is_static:
                 continue
@@ -54,7 +56,7 @@ class GridPathfinder:
         x1, z1 = p1
         x2, z2 = p2
         dist = math.hypot(x2 - x1, z2 - z1)
-        steps = max(1, int(math.ceil(dist / (self.cell_size * 0.4))))
+        steps = max(1, int(math.ceil(dist / (self.cell_size * 0.5))))
 
         for i in range(1, steps):
             t = i / steps
@@ -90,7 +92,6 @@ class GridPathfinder:
         if start == goal:
             return [(float(goal_xz[0]), float(goal_xz[1]))]
 
-        # Ako je cilj unutar blokirane ćelije, pronađi najbližu slobodnu ćeliju oko cilja
         if goal in blocked:
             found_free = None
             for radius in range(1, 6):
@@ -118,12 +119,14 @@ class GridPathfinder:
         came_from = {}
         g_score = {start: 0.0}
         closed = set()
+        expansions = 0
 
-        while open_heap:
+        while open_heap and expansions < self.max_expansions:
             _, current = heapq.heappop(open_heap)
             if current in closed:
                 continue
             closed.add(current)
+            expansions += 1
 
             if current == goal:
                 cells = []
@@ -144,7 +147,6 @@ class GridPathfinder:
                 if nxt in closed or nxt in blocked:
                     continue
 
-                # Zabrani sječenje ćoškova kroz dijagonalno susjedne blokirane ćelije
                 if dx != 0 and dz != 0:
                     if (cx + dx, cz) in blocked or (cx, cz + dz) in blocked:
                         continue
@@ -156,5 +158,4 @@ class GridPathfinder:
                     f_score = tentative_g + math.hypot(goal[0] - nx, goal[1] - nz)
                     heapq.heappush(open_heap, (f_score, nxt))
 
-        # Fallback ako nema pronađene putanje
         return [(float(goal_xz[0]), float(goal_xz[1]))]

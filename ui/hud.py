@@ -34,7 +34,7 @@ class RtsHud:
     Donji 2D HUD panel u stilu Warcraft III:
 - portret, HP i Mana barovi,
 - STR / AGI / INT, napad, armor i brzina (ili podaci zgrade),
-- dugmad za gradnju kada selektovani entitet ima can_build=True.
+- dugmad za gradnju i akcije zida/kapije.
     """
 
     def __init__(self):
@@ -42,9 +42,19 @@ class RtsHud:
         self.font_title = pygame.font.SysFont("consolas", 17, bold=True)
         self.font_text = pygame.font.SysFont("consolas", 13)
         self.font_small = pygame.font.SysFont("consolas", 12, bold=True)
-        self.font_btn = pygame.font.SysFont("consolas", 14, bold=True)
+        self.font_btn = pygame.font.SysFont("consolas", 13, bold=True)
 
         self.build_buttons = []
+        self._surface = None
+        self._surface_size = (0, 0)
+
+    def _get_surface(self, width, height):
+        if self._surface is None or self._surface_size != (width, height):
+            self._surface = pygame.Surface((width, height), pygame.SRCALPHA)
+            self._surface_size = (width, height)
+        else:
+            self._surface.fill((0, 0, 0, 0))
+        return self._surface
 
     def get_panel_rect(self, width, height):
         return pygame.Rect(0, height - HUD_HEIGHT, width, HUD_HEIGHT)
@@ -53,9 +63,9 @@ class RtsHud:
         return self.get_panel_rect(width, height).collidepoint(mx, my)
 
     def handle_hud_click(self, mx, my):
-        for rect, btype in self.build_buttons:
+        for rect, action_id in self.build_buttons:
             if rect.collidepoint(mx, my):
-                return btype
+                return action_id
         return None
 
     def _draw_bar(self, surface, rect, current, max_val, fill_color, bg_color=(42, 46, 56, 255), label=""):
@@ -79,7 +89,6 @@ class RtsHud:
         y = panel_top + 14
         line_h = 20
 
-        # WC3 atributi ako jedinica ima STR / AGI / INT
         if hasattr(entity, "strength") and hasattr(entity, "agility") and hasattr(entity, "intelligence"):
             primary = getattr(entity, "primary_attr", "")
             str_lbl = f"{'▶' if primary == 'str' else ' '}STR: {entity.strength}"
@@ -100,13 +109,11 @@ class RtsHud:
             )
             y += line_h + 2
 
-        # Napad (ako postoji attack_damage)
         if hasattr(entity, "attack_damage"):
             dmg_text = f"ATK: {entity.attack_damage:.0f}"
             surface.blit(self.font_text.render(dmg_text, True, (245, 205, 115)), (center_x, y))
             y += line_h
 
-        # Armor + redukcija štete
         if hasattr(entity, "armor"):
             armor_val = float(entity.armor)
             if calculate_armor_reduction is not None:
@@ -117,7 +124,6 @@ class RtsHud:
             surface.blit(self.font_text.render(armor_text, True, (185, 205, 235)), (center_x, y))
             y += line_h
 
-        # Dodatni podaci za zgrade ili brzina kretanja za jedinice
         kind = getattr(entity, "kind", "")
         if kind == "turret":
             rng = getattr(entity, "attack_range", None)
@@ -128,20 +134,41 @@ class RtsHud:
             inc = getattr(entity, "income_amount", 10)
             interval = getattr(entity, "income_interval", 5.0)
             surface.blit(self.font_text.render(f"Prihod: +{inc} / {interval:.0f}s", True, (135, 225, 155)), (center_x, y))
+        elif kind == "wall":
+            orient = "Horiz." if getattr(entity, "orientation", "horizontal") == "horizontal" else "Vert."
+            if getattr(entity, "is_gate", False):
+                state_txt = "OTVORENA" if getattr(entity, "is_open", False) else "ZATVORENA"
+                extra = f"Kapija ({orient}) | {state_txt}"
+            else:
+                extra = f"Zid ({orient}) | Može u kapiju"
+            surface.blit(self.font_text.render(extra, True, (225, 200, 130)), (center_x, y))
         else:
             spd = getattr(entity, "move_speed", 0.0)
             surface.blit(self.font_text.render(f"Brzina: {spd:.1f}", True, (150, 210, 165)), (center_x, y))
 
+    def _draw_button(self, surface, rect, label, fill_rgb, is_active=False):
+        bg = (
+            min(255, fill_rgb[0] + 45),
+            min(255, fill_rgb[1] + 45),
+            min(255, fill_rgb[2] + 45),
+            255,
+        ) if is_active else (*fill_rgb, 230)
+        border_col = (255, 235, 120, 255) if is_active else (200, 205, 215, 255)
+        pygame.draw.rect(surface, bg, rect, border_radius=6)
+        pygame.draw.rect(surface, border_col, rect, width=2 if not is_active else 3, border_radius=6)
+
+        txt = self.font_btn.render(label, True, (255, 255, 255))
+        surface.blit(txt, txt.get_rect(center=rect.center))
+
     def draw(self, width, height, selected_entity, pending_build_type=None):
         self.build_buttons.clear()
 
-        surface = pygame.Surface((width, height), pygame.SRCALPHA)
+        surface = self._get_surface(width, height)
         panel_rect = self.get_panel_rect(width, height)
 
         pygame.draw.rect(surface, (22, 25, 32, 235), panel_rect)
         pygame.draw.line(surface, (140, 115, 55, 255), (0, panel_rect.top), (width, panel_rect.top), 2)
 
-        # 1. Levi deo: Portret, naziv, tip, slot/tim i HP / Mana trake
         portrait_rect = pygame.Rect(18, panel_rect.top + 14, 78, 78)
         if selected_entity is not None:
             col = getattr(selected_entity, "color", None)
@@ -175,9 +202,8 @@ class RtsHud:
                 mana_label = f"MP: {selected_entity.mana:.0f} / {selected_entity.max_mana:.0f}"
                 self._draw_bar(surface, mana_rect, selected_entity.mana, selected_entity.max_mana, (55, 125, 225), label=mana_label)
 
-            # 2. Sredina: WC3 statistike (STR/AGI/INT, ATK, ARM, brzina / zgrada)
             center_x = info_x + bar_w + 26
-            if center_x + 250 < width - 260:
+            if center_x + 250 < width - 360:
                 self._draw_center_stats(surface, selected_entity, panel_rect.top, center_x)
         else:
             pygame.draw.rect(surface, (36, 40, 50, 255), portrait_rect, border_radius=6)
@@ -187,43 +213,49 @@ class RtsHud:
             surface.blit(no_sel, (portrait_rect.right + 14, panel_rect.top + 28))
             surface.blit(hint, (portrait_rect.right + 14, panel_rect.top + 54))
 
-        # 3. Desni deo: dugmad za gradnju
         if selected_entity is not None and getattr(selected_entity, "can_build", False):
             cmd_label = self.font_text.render("Gradnja:", True, (235, 205, 120))
-            surface.blit(cmd_label, (width - 250, panel_rect.top + 14))
+            surface.blit(cmd_label, (width - 365, panel_rect.top + 14))
 
             options = [
                 ("farm", "Farma [F]", (55, 145, 95)),
                 ("turret", "Turret [T]", (175, 90, 55)),
+                ("wall", "Zid [W]", (95, 105, 120)),
             ]
 
-            btn_w, btn_h = 112, 64
-            start_x = width - 250
+            btn_w, btn_h = 108, 64
+            start_x = width - 365
             btn_y = panel_rect.top + 38
 
             for idx, (btype, label, fill_rgb) in enumerate(options):
-                rect = pygame.Rect(start_x + idx * (btn_w + 12), btn_y, btn_w, btn_h)
+                rect = pygame.Rect(start_x + idx * (btn_w + 10), btn_y, btn_w, btn_h)
                 self.build_buttons.append((rect, btype))
+                self._draw_button(surface, rect, label, fill_rgb, is_active=(pending_build_type == btype))
 
-                is_active = pending_build_type == btype
-                bg = (
-                    min(255, fill_rgb[0] + 45),
-                    min(255, fill_rgb[1] + 45),
-                    min(255, fill_rgb[2] + 45),
-                    255,
-                ) if is_active else (*fill_rgb, 230)
+        elif selected_entity is not None and getattr(selected_entity, "kind", "") == "wall":
+            cmd_label = self.font_text.render("Zid / Kapija:", True, (235, 205, 120))
+            surface.blit(cmd_label, (width - 250, panel_rect.top + 14))
 
-                border_col = (255, 235, 120, 255) if is_active else (200, 205, 215, 255)
-                pygame.draw.rect(surface, bg, rect, border_radius=6)
-                pygame.draw.rect(surface, border_col, rect, width=2 if not is_active else 3, border_radius=6)
+            btn_w, btn_h = 128, 64
+            start_x = width - 250
+            btn_y = panel_rect.top + 38
 
-                txt = self.font_btn.render(label, True, (255, 255, 255))
-                txt_rect = txt.get_rect(center=rect.center)
-                surface.blit(txt, txt_rect)
+            if not getattr(selected_entity, "is_gate", False):
+                rect = pygame.Rect(start_x, btn_y, btn_w, btn_h)
+                self.build_buttons.append((rect, "upgrade_gate"))
+                self._draw_button(surface, rect, "Kapija [U]", (135, 105, 65), is_active=False)
+            else:
+                is_open = bool(getattr(selected_entity, "is_open", False))
+                lbl = "Zatvori [G]" if is_open else "Otvori [G]"
+                col_rgb = (155, 105, 50) if is_open else (55, 125, 155)
+                rect = pygame.Rect(start_x, btn_y, btn_w, btn_h)
+                self.build_buttons.append((rect, "toggle_gate"))
+                self._draw_button(surface, rect, lbl, col_rgb, is_active=is_open)
 
         if pending_build_type is not None:
+            extra_hint = " | R/V: okreni zid" if pending_build_type == "wall" else ""
             mode_msg = self.font_btn.render(
-                f"Režim gradnje ({pending_build_type}): Levi klik na mapu za postavljanje, Desni klik za otkaz",
+                f"Režim gradnje ({pending_build_type}){extra_hint}: Levi klik za postavljanje, Desni klik za otkaz",
                 True,
                 (255, 225, 110),
             )

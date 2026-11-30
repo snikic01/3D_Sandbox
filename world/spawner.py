@@ -6,6 +6,7 @@ from world.doodads import create_doodad_entity, get_doodad_spec, is_doodad_entit
 DEFAULT_BUILDING_SIZES = {
     "farm": (4.0, 1.5, 4.0),
     "turret": (1.5, 1.5, 1.5),
+    "wall": (3.4, 2.0, 0.8),
 }
 
 DEFAULT_ENTITY_Y = {
@@ -13,6 +14,7 @@ DEFAULT_ENTITY_Y = {
     "creep": 0.4,
     "farm": 0.75,
     "turret": 0.75,
+    "wall": 1.0,
 }
 
 
@@ -123,7 +125,17 @@ def spawn_entities_from_map(map_data: dict):
                 size = default_size
 
             y = float(item.get("y", DEFAULT_ENTITY_Y.get(b_type, size[1] / 2.0)))
-            default_name = "Farma" if b_type == "farm" else "Turret"
+            orientation = str(item.get("orientation", "horizontal")).lower()
+            is_gate = bool(item.get("is_gate", False))
+            is_open = bool(item.get("is_open", False)) if is_gate else False
+
+            if b_type == "wall":
+                default_name = "Kapija" if is_gate else "Zid"
+            elif b_type == "farm":
+                default_name = "Farma"
+            else:
+                default_name = "Turret"
+
             name = str(item.get("name") or f"{default_name} {building_count}")
             b = Building(
                 name=name,
@@ -132,6 +144,9 @@ def spawn_entities_from_map(map_data: dict):
                 size=size,
                 color=color,
                 team=team,
+                orientation=orientation,
+                is_gate=is_gate,
+                is_open=is_open,
             )
             b.slot_id = spec.slot_id
             spawned.append(b)
@@ -185,7 +200,7 @@ def spawn_entities_from_map(map_data: dict):
             d.slot_id = spec.slot_id
             d.team = team
             spawned.append(d)
-        
+
     return spawned if spawned else create_initial_entities()
 
 
@@ -209,22 +224,25 @@ def entities_to_map_records(entities) -> list[dict]:
         if isinstance(ent, Building):
             b_type = str(getattr(ent, "building_type", "farm"))
             size = getattr(ent, "size", DEFAULT_BUILDING_SIZES.get(b_type, (2.0, 1.5, 2.0)))
-            records.append(
-                {
-                    "id": f"b_{idx + 1}",
-                    "kind": "building",
-                    "type": b_type,
-                    "name": name,
-                    "slot": spec.slot_id,
-                    "team": team,
-                    "color": color_list,
-                    "x": x,
-                    "y": y,
-                    "z": z,
-                    "size": [float(size[0]), float(size[1]), float(size[2])],
-                    "yaw": 0.0,
-                }
-            )
+            rec = {
+                "id": f"b_{idx + 1}",
+                "kind": "building",
+                "type": b_type,
+                "name": name,
+                "slot": spec.slot_id,
+                "team": team,
+                "color": color_list,
+                "x": x,
+                "y": y,
+                "z": z,
+                "size": [float(size[0]), float(size[1]), float(size[2])],
+                "yaw": 0.0,
+            }
+            if b_type == "wall":
+                rec["orientation"] = str(getattr(ent, "orientation", "horizontal"))
+                rec["is_gate"] = bool(getattr(ent, "is_gate", False))
+                rec["is_open"] = bool(getattr(ent, "is_open", False)) if rec["is_gate"] else False
+            records.append(rec)
         elif isinstance(ent, Hero):
             records.append(
                 {
@@ -282,5 +300,5 @@ def entities_to_map_records(entities) -> list[dict]:
                     "yaw": yaw,
                 }
             )
-        
+
     return records

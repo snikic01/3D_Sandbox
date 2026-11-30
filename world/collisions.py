@@ -2,12 +2,14 @@ import math
 
 
 def _is_active_collider(entity) -> bool:
-    """Vraća True ako entitet učestvuje u kolizijama (živ, vidljiv i nije u fazi nestajanja)."""
+    """Vraća True ako entitet učestvuje u kolizijama (živ, vidljiv, nije u fazi nestajanja i nije prohodna otvorena kapija)."""
     if entity is None:
         return False
     if not getattr(entity, "visible", True):
         return False
     if not getattr(entity, "is_alive", True) or getattr(entity, "is_dying", False):
+        return False
+    if getattr(entity, "is_passable", False):
         return False
     return True
 

@@ -1,12 +1,13 @@
 from renderer.context import clear_frame
+from renderer.doodad_renderer import draw_doodad
 from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_cube, draw_grid, draw_selection_ring
 from renderer.turret_renderer import draw_portable_turret
 from renderer.unit_renderer import draw_portable_creep, draw_portable_hero
+from renderer.wall_renderer import draw_portable_wall
+from world.doodads import is_doodad_entity
 from world.factions import get_slot_spec
 from world.placement import has_build_obstruction
-from renderer.doodad_renderer import draw_doodad
-from world.doodads import is_doodad_entity
 
 
 def _resolve_entity_color(entity):
@@ -63,6 +64,8 @@ def _draw_build_preview(preview, entities):
     ghost_kind = getattr(ghost, "kind", getattr(ghost, "building_type", ""))
     if ghost_kind == "farm":
         draw_portable_farm(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
+    elif ghost_kind == "wall":
+        draw_portable_wall(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
     else:
         draw_portable_turret(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
 
@@ -74,7 +77,6 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
     draw_grid(size=20, step=1.0)
 
     for entity in entities:
-        # Preskoči potpuno nestale entitete
         if not getattr(entity, "visible", True):
             continue
 
@@ -85,7 +87,6 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
             except Exception:
                 pass
 
-        # Prsten selekcije i (ako postoji) crveni prsten dometa napada za selektovani objekat
         if getattr(entity, "selected", False):
             radius = max(float(entity.size[0]), float(entity.size[2])) * 0.85
             draw_selection_ring(
@@ -106,7 +107,6 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
                     color=(0.95, 0.35, 0.25),
                 )
 
-        # Glavni 3D oblik entiteta: turret, farma, heroj, creep ili običan kvadar
         entity_kind = getattr(
             entity,
             "kind",
@@ -116,6 +116,8 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
             draw_portable_turret(entity)
         elif entity_kind == "farm":
             draw_portable_farm(entity)
+        elif entity_kind == "wall":
+            draw_portable_wall(entity)
         elif entity_kind == "hero":
             draw_portable_hero(entity)
         elif entity_kind == "creep":
@@ -129,8 +131,5 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
                 color=resolved_color,
             )
 
-    # Iscrtaj metke koji trenutno lete ka svojim metama
     _draw_projectiles(projectiles)
-
-    # Iscrtaj opcioni eksterni preview ako je prosleđen
     _draw_build_preview(build_preview, entities)

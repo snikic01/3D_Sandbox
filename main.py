@@ -60,7 +60,6 @@ def main():
     pygame.display.set_mode((width, height), DOUBLEBUF | OPENGL)
     pygame.display.set_caption(GAME_CAPTION)
 
-    # Inicijalizacija OpenGL konteksta, kamere, menija, editora, entiteta, HUD-a i kontrolera
     init_context()
     camera = Camera()
     start_menu = StartMenu(maps_dir="maps")
@@ -80,7 +79,7 @@ def main():
     running = True
 
     while running:
-        dt = clock.tick(60) / 1000.0
+        dt = min(clock.tick(60) / 1000.0, 0.1)
 
         if mode == "menu":
             for event in pygame.event.get():
@@ -271,7 +270,6 @@ def main():
             pygame.display.flip()
             continue
 
-        # Provera klika na Menu dugme u gornjem levom uglu pre obrade događaja u input_handler-u
         if _consume_header_menu_click(top_header):
             pause_menu.open()
             render_scene(camera, entities, width, height, projectiles=projectiles)
@@ -282,16 +280,14 @@ def main():
             pygame.display.flip()
             continue
 
-        # 1. Obrada ulaznih događaja (tastatura, miš, izlaz)
         running = input_handler.handle_events(entities, width, height)
         if not running:
             break
 
-        # 2. Ažuriranje kamere, entiteta, sudara i projektila
         keys = pygame.key.get_pressed()
         camera.update(keys, dt, width, height, enable_edge_pan=True)
 
-        for entity in entities:
+        for entity in list(entities):
             if isinstance(entity, Building):
                 spawned = entity.update(dt, all_entities=entities)
                 if spawned is not None and hasattr(spawned, "update") and hasattr(spawned, "active"):
@@ -299,26 +295,21 @@ def main():
             else:
                 entity.update(dt, all_entities=entities)
 
-        # Razriješi sudare jedinica sa zgradama i drugim jedinicama u XZ ravni
         resolve_collisions(entities)
 
-        # Pomjeranje aktivnih metaka i uklanjanje onih koji su pogodili ili izgubili metu
         for proj in projectiles:
             if hasattr(proj, "update"):
                 proj.update(dt)
         projectiles = [proj for proj in projectiles if getattr(proj, "active", False)]
 
-        # Ukloni entitete koji su završili animaciju nestajanja (is_finished == True)
         entities[:] = [e for e in entities if not getattr(e, "is_finished", False)]
 
-        # 3. Renderovanje 3D scene, metaka i ghost preview-a gradnje
         render_scene(camera, entities, width, height, projectiles=projectiles)
 
         selected_entity = next((e for e in entities if e.selected), None)
         mx, my = pygame.mouse.get_pos()
         builder.draw_preview(mx, my, width, height, hud, entities=entities, selected_entity=selected_entity)
 
-        # 4. Izvršavanje klikova na svijet/HUD, iscrtavanje HUD-a i gornjeg-levog header-a
         input_handler.process_world_clicks(entities, height)
 
         selected_entity = next((e for e in entities if e.selected), None)
