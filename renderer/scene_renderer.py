@@ -47,27 +47,64 @@ def _draw_projectiles(projectiles):
         )
 
 
+def _draw_entity_shape(entity, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.0):
+    resolved_color = _resolve_entity_color(entity)
+    entity_kind = getattr(
+        entity,
+        "kind",
+        getattr(entity, "building_type", getattr(entity, "type", "")),
+    )
+
+    if entity_kind == "turret" or hasattr(entity, "aim_yaw"):
+        draw_portable_turret(entity, alpha=alpha, tint=tint, tint_strength=tint_strength)
+    elif entity_kind == "farm":
+        draw_portable_farm(entity, alpha=alpha, tint=tint, tint_strength=tint_strength)
+    elif entity_kind == "wall":
+        draw_portable_wall(entity, alpha=alpha, tint=tint, tint_strength=tint_strength)
+    elif entity_kind == "hero":
+        draw_portable_hero(entity)
+    elif entity_kind == "creep":
+        draw_portable_creep(entity)
+    elif is_doodad_entity(entity) or entity_kind == "doodad":
+        draw_doodad(entity)
+    else:
+        draw_cube(
+            center=tuple(entity.pos),
+            size=tuple(entity.size),
+            color=resolved_color,
+        )
+
+
 def _draw_build_preview(preview, entities):
-    """Iscrtava providni ghost entitet: crven ako postoji kolizija, zelenkast ako je slobodno."""
+    """Iscrtava providni ghost entitet za bilo koji objekat (zgrade, jedinice, zid/kapija, doodad)."""
     if not preview:
         return
 
-    ghost = preview.get("entity") if isinstance(preview, dict) else getattr(preview, "entity", preview)
+    if isinstance(preview, dict):
+        ghost = preview.get("entity")
+        custom_tint = preview.get("color")
+        custom_alpha = preview.get("alpha")
+        custom_strength = preview.get("tint_strength")
+    else:
+        ghost = getattr(preview, "entity", preview)
+        custom_tint = None
+        custom_alpha = None
+        custom_strength = None
+
     if ghost is None:
         return
 
-    obstructed = has_build_obstruction(ghost.pos, ghost.size, entities, ignore_entities=[ghost])
-    tint = (0.95, 0.16, 0.14) if obstructed else (0.22, 0.85, 0.45)
-    alpha = 0.45 if obstructed else 0.50
-    tint_strength = 0.78 if obstructed else 0.35
-
-    ghost_kind = getattr(ghost, "kind", getattr(ghost, "building_type", ""))
-    if ghost_kind == "farm":
-        draw_portable_farm(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
-    elif ghost_kind == "wall":
-        draw_portable_wall(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
+    if custom_tint is not None:
+        tint = tuple(float(c) for c in custom_tint[:3])
+        alpha = float(custom_alpha) if custom_alpha is not None else 0.48
+        tint_strength = float(custom_strength) if custom_strength is not None else 0.45
     else:
-        draw_portable_turret(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
+        obstructed = has_build_obstruction(ghost.pos, ghost.size, entities, ignore_entities=[ghost])
+        tint = (0.95, 0.16, 0.14) if obstructed else (0.22, 0.85, 0.45)
+        alpha = float(custom_alpha) if custom_alpha is not None else (0.45 if obstructed else 0.50)
+        tint_strength = float(custom_strength) if custom_strength is not None else (0.78 if obstructed else 0.35)
+
+    _draw_entity_shape(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
 
 
 def render_scene(camera, entities, width, height, projectiles=None, build_preview=None):
@@ -107,29 +144,7 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
                     color=(0.95, 0.35, 0.25),
                 )
 
-        entity_kind = getattr(
-            entity,
-            "kind",
-            getattr(entity, "building_type", getattr(entity, "type", "")),
-        )
-        if entity_kind == "turret" or hasattr(entity, "aim_yaw"):
-            draw_portable_turret(entity)
-        elif entity_kind == "farm":
-            draw_portable_farm(entity)
-        elif entity_kind == "wall":
-            draw_portable_wall(entity)
-        elif entity_kind == "hero":
-            draw_portable_hero(entity)
-        elif entity_kind == "creep":
-            draw_portable_creep(entity)
-        elif is_doodad_entity(entity) or entity_kind == "doodad":
-            draw_doodad(entity)
-        else:
-            draw_cube(
-                center=tuple(entity.pos),
-                size=tuple(entity.size),
-                color=resolved_color,
-            )
+        _draw_entity_shape(entity)
 
     _draw_projectiles(projectiles)
     _draw_build_preview(build_preview, entities)

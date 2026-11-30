@@ -244,6 +244,19 @@ def main():
                 camera.update(keys, dt, width, height, enable_edge_pan=True)
 
             render_scene(camera, editor.entities, width, height, projectiles=[])
+            mx, my = pygame.mouse.get_pos()
+            editor_preview = None
+            if not editor_ui.is_point_over_ui((mx, my)) and not editor_ui.confirm_exit_unsaved:
+                hit = editor.screen_to_ground_xz(mx, my, height)
+                if hit is not None and hasattr(editor, "build_ghost_preview"):
+                    editor_preview = editor.build_ghost_preview(
+                        hit[0],
+                        hit[1],
+                        erase_mode=editor_ui.erase_mode,
+                    )
+            if editor_preview is not None:
+                render_scene(camera, editor.entities, width, height, projectiles=[], build_preview=editor_preview)
+
             editor_ui.render(width, height, editor)
             pygame.display.set_caption(
                 f"Map Editor | Alat: {editor.tool} | Slot: {editor.slot_id} (Tim: {editor.team}) | "

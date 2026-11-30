@@ -119,43 +119,37 @@ class MapEditorSession:
             return round(float(val), 2)
         return round(round(float(val) / self.snap_step) * self.snap_step, 2)
 
-    def place_entity_at(self, world_x: float, world_z: float):
-        """Postavlja izabrani tip entiteta na (world_x, world_z) podlogu za aktuelni slot/tim."""
+    def _build_entity_instance(self, tool_name: str, x: float, z: float, num: int = 0, preview: bool = False):
         self._sync_slot_state()
         spec = get_slot_spec(self.slot_id)
+        y = DEFAULT_ENTITY_Y.get(tool_name, 0.5)
+        label_num = num if num > 0 else ""
 
-        x = self.snap_value(world_x)
-        z = self.snap_value(world_z)
-        y = DEFAULT_ENTITY_Y.get(self.tool, 0.5)
-
-        self._counters[self.tool] = self._counters.get(self.tool, 0) + 1
-        num = self._counters[self.tool]
-
-        if self.tool == "farm":
+        if tool_name == "farm":
             size = DEFAULT_BUILDING_SIZES["farm"]
             ent = Building(
-                name=f"Farma {num}",
+                name=f"Farma {label_num}".strip(),
                 building_type="farm",
                 pos=(x, y, z),
                 size=size,
                 color=spec.color_rgb,
                 team=spec.default_team,
             )
-        elif self.tool == "turret":
+        elif tool_name == "turret":
             size = DEFAULT_BUILDING_SIZES["turret"]
             ent = Building(
-                name=f"Turret {num}",
+                name=f"Turret {label_num}".strip(),
                 building_type="turret",
                 pos=(x, y, z),
                 size=size,
                 color=spec.color_rgb,
                 team=spec.default_team,
             )
-        elif self.tool == "wall":
+        elif tool_name == "wall":
             size = _default_wall_size(self.wall_orientation)
             wall_y = size[1] * 0.5
             ent = Building(
-                name=f"Zid {num}",
+                name=f"Zid {label_num}".strip(),
                 building_type="wall",
                 pos=(x, wall_y, z),
                 size=size,
@@ -165,43 +159,69 @@ class MapEditorSession:
                 is_gate=False,
                 is_open=False,
             )
-        elif self.tool == "gate":
+        elif tool_name == "gate":
             size = _default_wall_size(self.wall_orientation)
             gate_y = size[1] * 0.5
             ent = create_gate(
-                name=f"Kapija {num}",
+                name=f"Kapija {label_num}".strip(),
                 pos=(x, gate_y, z),
                 orientation=self.wall_orientation,
                 team=spec.default_team,
                 color=(0.29, 0.30, 0.33),
                 is_open=False,
             )
-        elif self.tool == "hero":
-            ent = Hero(name=f"Heroj {num}", pos=(x, y, z))
+        elif tool_name == "hero":
+            ent = Hero(name=f"Heroj {label_num}".strip(), pos=(x, y, z))
             ent.team = spec.default_team
             if hasattr(ent, "color"):
                 ent.color = spec.color_rgb
-        elif self.tool == "doodad":
+        elif tool_name == "doodad":
             d_spec = get_doodad_spec(self.doodad_id)
             ent = create_doodad_entity(
                 doodad_id=d_spec.doodad_id,
                 x=x,
                 z=z,
-                name=f"{d_spec.label} {num}",
+                name=f"{d_spec.label} {label_num}".strip(),
             )
             ent.slot_id = "neutral_passive"
             ent.team = -1
-            self.entities.append(ent)
-            self.is_dirty = True
-            self.status_message = f"Dodato: {ent.name} [doodad] ({x}, {z})"
+            if preview:
+                ent.selectable = False
             return ent
         else:  # "creep"
-            ent = Creep(name=f"Creep {num}", pos=(x, y, z))
+            ent = Creep(name=f"Creep {label_num}".strip(), pos=(x, y, z))
             ent.team = spec.default_team
             if hasattr(ent, "color"):
                 ent.color = spec.color_rgb
 
         ent.slot_id = spec.slot_id
+        if preview:
+            ent.selectable = False
+        return ent
+
+    def build_ghost_preview(self, world_x: float, world_z: float, erase_mode: bool = False) -> dict[str, Any] | None:
+        """Kreira privremeni ghost entitet za prikaz na podlozi u Map Editoru."""
+        x = self.snap_value(world_x)
+        z = self.snap_value(world_z)
+        spec = get_slot_spec(self.slot_id)
+        ghost = self._build_entity_instance(self.tool, x, z, num=0, preview=True)
+        return {
+            "entity": ghost,
+            "color": (0.95, 0.22, 0.20) if erase_mode else spec.color_rgb,
+            "alpha": 0.48,
+            "tint_strength": 0.65 if erase_mode else 0.28,
+        }
+
+    def place_entity_at(self, world_x: float, world_z: float):
+        """Postavlja izabrani tip entiteta na (world_x, world_z) podlogu za aktuelni slot/tim."""
+        x = self.snap_value(world_x)
+        z = self.snap_value(world_z)
+
+        self._counters[self.tool] = self._counters.get(self.tool, 0) + 1
+        num = self._counters[self.tool]
+        ent = self._build_entity_instance(self.tool, x, z, num=num, preview=False)
+
+        spec = get_slot_spec(self.slot_id)
         self.entities.append(ent)
         self.is_dirty = True
         self.status_message = f"Dodato: {ent.name} [{spec.short_label}] ({x}, {z})"
