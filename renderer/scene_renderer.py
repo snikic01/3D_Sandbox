@@ -38,17 +38,18 @@ def _draw_projectiles(projectiles):
         return
 
     for proj in projectiles:
-        if not getattr(proj, "active", False):
-            continue
-        draw_cube(
-            center=tuple(proj.pos),
-            size=tuple(proj.size),
-            color=proj.color,
-        )
+        if getattr(proj, "active", False):
+            draw_cube(
+                center=tuple(proj.pos),
+                size=tuple(proj.size),
+                color=proj.color,
+            )
 
 
-def _draw_entity_shape(entity, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.0):
-    resolved_color = _resolve_entity_color(entity)
+def _draw_entity_shape(entity, resolved_color=None, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.0):
+    if resolved_color is None:
+        resolved_color = _resolve_entity_color(entity)
+
     entity_kind = getattr(
         entity,
         "kind",
@@ -65,7 +66,7 @@ def _draw_entity_shape(entity, alpha=1.0, tint=(1.0, 1.0, 1.0), tint_strength=0.
         draw_portable_hero(entity)
     elif entity_kind == "creep":
         draw_portable_creep(entity)
-    elif is_doodad_entity(entity) or entity_kind == "doodad":
+    elif entity_kind == "doodad" or is_doodad_entity(entity):
         draw_doodad(entity)
     else:
         draw_cube(
@@ -137,10 +138,11 @@ def render_scene(
                 pass
 
         if getattr(entity, "selected", False):
+            ex, ez = entity.pos[0], entity.pos[2]
             radius = max(float(entity.size[0]), float(entity.size[2])) * 0.85
             draw_selection_ring(
-                entity.pos[0],
-                entity.pos[2],
+                ex,
+                ez,
                 radius=radius,
                 color=resolved_color,
             )
@@ -148,15 +150,15 @@ def render_scene(
             attack_range = getattr(entity, "attack_range", None)
             if attack_range:
                 draw_selection_ring(
-                    entity.pos[0],
-                    entity.pos[2],
+                    ex,
+                    ez,
                     radius=float(attack_range),
                     y=0.01,
                     segments=48,
                     color=(0.95, 0.35, 0.25),
                 )
 
-        _draw_entity_shape(entity)
+        _draw_entity_shape(entity, resolved_color=resolved_color)
 
     _draw_projectiles(projectiles)
     _draw_build_preview(build_preview, entities)
