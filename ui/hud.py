@@ -19,6 +19,8 @@ from OpenGL.GL import (
     glRasterPos2i,
 )
 
+from world.factions import get_slot_spec
+
 try:
     from world.stats import calculate_armor_reduction
 except ImportError:
@@ -30,9 +32,9 @@ HUD_HEIGHT = 136
 class RtsHud:
     """
     Donji 2D HUD panel u stilu Warcraft III:
-    - portret, HP i Mana barovi,
-    - STR / AGI / INT, napad, armor i brzina (ili podaci zgrade),
-    - dugmad za gradnju kada selektovani entitet ima can_build=True.
+- portret, HP i Mana barovi,
+- STR / AGI / INT, napad, armor i brzina (ili podaci zgrade),
+- dugmad za gradnju kada selektovani entitet ima can_build=True.
     """
 
     def __init__(self):
@@ -139,16 +141,26 @@ class RtsHud:
         pygame.draw.rect(surface, (22, 25, 32, 235), panel_rect)
         pygame.draw.line(surface, (140, 115, 55, 255), (0, panel_rect.top), (width, panel_rect.top), 2)
 
-        # 1. Levi deo: Portret, naziv, tip i HP / Mana trake
+        # 1. Levi deo: Portret, naziv, tip, slot/tim i HP / Mana trake
         portrait_rect = pygame.Rect(18, panel_rect.top + 14, 78, 78)
         if selected_entity is not None:
-            r, g, b = [int(max(0.0, min(1.0, c)) * 255) for c in selected_entity.color]
+            col = getattr(selected_entity, "color", None)
+            if col is None or len(col) < 3:
+                col = get_slot_spec(getattr(selected_entity, "slot_id", "p1")).color_rgb
+            r, g, b = [int(max(0.0, min(1.0, c)) * 255) for c in col[:3]]
             pygame.draw.rect(surface, (r, g, b, 255), portrait_rect, border_radius=6)
             pygame.draw.rect(surface, (220, 200, 140, 255), portrait_rect, width=2, border_radius=6)
 
+            slot_spec = get_slot_spec(getattr(selected_entity, "slot_id", "p1"))
+            team_val = getattr(selected_entity, "team", slot_spec.default_team)
+
             info_x = portrait_rect.right + 12
             name_surf = self.font_title.render(selected_entity.name, True, (245, 235, 200))
-            kind_surf = self.font_text.render(f"Tip: {selected_entity.kind}", True, (185, 195, 210))
+            kind_surf = self.font_text.render(
+                f"Tip: {selected_entity.kind} | {slot_spec.short_label} (T{team_val})",
+                True,
+                (185, 195, 210),
+            )
             surface.blit(name_surf, (info_x, panel_rect.top + 12))
             surface.blit(kind_surf, (info_x, panel_rect.top + 34))
 

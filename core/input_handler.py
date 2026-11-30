@@ -15,7 +15,7 @@ class InputHandler:
 
     def handle_events(self, entities, width, height):
         """Obrađuje Pygame događaje i vraća False ako aplikacija treba da se zatvori."""
-        selected_entity = next((e for e in entities if e.selected), None)
+        selected_entity = next((e for e in entities if getattr(e, "selected", False)), None)
 
         for event in pygame.event.get():
             if event.type == QUIT:
@@ -45,8 +45,23 @@ class InputHandler:
 
     def process_world_clicks(self, entities, height):
         """Izvršava klikove u 3D svijetu (prvo gradnja, zatim selekcija i kretanje)."""
+        selected_entity = next((e for e in entities if getattr(e, "selected", False)), None)
+
         for button, click_x, click_y in self.pending_world_clicks:
-            if not self.builder.handle_world_click(button, click_x, click_y, height, entities):
+            handled = False
+            try:
+                handled = self.builder.handle_world_click(
+                    button,
+                    click_x,
+                    click_y,
+                    height,
+                    entities,
+                    selected_entity=selected_entity,
+                )
+            except TypeError:
+                handled = self.builder.handle_world_click(button, click_x, click_y, height, entities)
+
+            if not handled:
                 self._handle_default_world_click(button, click_x, click_y, height, entities)
 
         self.pending_world_clicks.clear()
@@ -65,7 +80,7 @@ class InputHandler:
 
         elif button == 3:
             for entity in entities:
-                if entity.selected and entity.move_speed > 0.0:
+                if getattr(entity, "selected", False) and getattr(entity, "move_speed", 0.0) > 0.0:
                     if hasattr(entity, "set_move_target"):
                         try:
                             entity.set_move_target(hit_x, hit_z, all_entities=entities)

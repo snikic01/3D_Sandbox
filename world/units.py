@@ -1,6 +1,7 @@
 import math
 import numpy as np
 from world.entities import Entity
+from world.factions import are_entities_hostile
 from world.stats import compute_unit_derived_stats
 
 
@@ -108,32 +109,55 @@ class Unit(Entity):
         center_dist = math.hypot(tx - ux, tz - uz)
         return max(0.0, center_dist - u_rad - self._entity_xz_radius(target))
 
+    def _is_targeting_self(self, other) -> bool:
+        """Vraća True ako `other` trenutno cilja/napada ovu jedinicu (`self`)."""
+        for attr in ("current_target", "target_entity", "attack_target"):
+            if getattr(other, attr, None) is self:
+                return True
+        return False
+
     def _find_nearest_enemy(self, all_entities):
-        """Pronalazi najbližeg živog neprijatelja različitog tima unutar aggro_range."""
+        """
+        Pronalazi najbolju metu u okviru `aggro_range`:
+        1. Prvo bira najbližeg neprijatelja koji već napada ovu jedinicu (`self`).
+        2. Ako takvih nema, bira najbližeg živog neprijatelja (`are_entities_hostile`).
+        """
         if not all_entities:
             return None, float("inf")
 
+        best_attacker = None
+        best_attacker_dist = self.aggro_range
+
         best_enemy = None
-        best_dist = self.aggro_range
+        best_enemy_dist = self.aggro_range
 
         for other in all_entities:
             if other is self:
                 continue
             if not getattr(other, "is_alive", False) or getattr(other, "is_dying", False):
                 continue
-
-            other_team = getattr(other, "team", None)
-            if other_team is None or other_team == self.team:
+            if not are_entities_hostile(self, other):
                 continue
 
             dist = self._distance_to_target(other)
-            if dist <= best_dist:
-                best_dist = dist
+            if dist > self.aggro_range:
+                continue
+
+            if self._is_targeting_self(other):
+                if dist <= best_attacker_dist:
+                    best_attacker_dist = dist
+                    best_attacker = other
+
+            if dist <= best_enemy_dist:
+                best_enemy_dist = dist
                 best_enemy = other
+
+        if best_attacker is not None:
+            return best_attacker, best_attacker_dist
 
         if best_enemy is None:
             return None, float("inf")
-        return best_enemy, best_dist
+        return best_enemy, best_enemy_dist
 
     def _update_auto_combat(self, dt, all_entities):
         """Prilazi i napada najbližeg neprijatelja samo kada jedinica nema ručnu komandu."""
@@ -174,7 +198,7 @@ class Unit(Entity):
                 if hasattr(enemy, "take_damage"):
                     enemy.take_damage(self.attack_damage)
                 self._attack_timer = self.attack_cooldown
-    
+
     def update(self, dt, all_entities=None):
         """Ažurira regeneraciju, borbeni AI (kada nema ručne komande) i kretanje/nestajanje."""
         if not self.is_alive:

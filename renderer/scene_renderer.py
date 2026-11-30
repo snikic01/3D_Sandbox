@@ -3,7 +3,30 @@ from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_cube, draw_grid, draw_selection_ring
 from renderer.turret_renderer import draw_portable_turret
 from renderer.unit_renderer import draw_portable_creep, draw_portable_hero
+from world.factions import get_slot_spec
 from world.placement import has_build_obstruction
+
+
+def _resolve_entity_color(entity):
+    """Vraća (r, g, b) boju entiteta: prvo entity.color, a ako nedostaje, boju iz world.factions."""
+    col = getattr(entity, "color", None)
+    if col is not None and len(col) >= 3:
+        return (float(col[0]), float(col[1]), float(col[2]))
+
+    slot_id = getattr(entity, "slot_id", None)
+    if slot_id:
+        return get_slot_spec(slot_id).color_rgb
+
+    team = getattr(entity, "team", None)
+    if isinstance(team, int):
+        if team == -1:
+            return get_slot_spec("neutral_passive").color_rgb
+        if team == -2:
+            return get_slot_spec("neutral_hostile").color_rgb
+        if 0 <= team < 24:
+            return get_slot_spec(f"p{team + 1}").color_rgb
+
+    return get_slot_spec("p1").color_rgb
 
 
 def _draw_projectiles(projectiles):
@@ -53,10 +76,22 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
         if not getattr(entity, "visible", True):
             continue
 
+        resolved_color = _resolve_entity_color(entity)
+        if getattr(entity, "color", None) is None:
+            try:
+                entity.color = resolved_color
+            except Exception:
+                pass
+
         # Prsten selekcije i (ako postoji) crveni prsten dometa napada za selektovani objekat
-        if entity.selected:
+        if getattr(entity, "selected", False):
             radius = max(float(entity.size[0]), float(entity.size[2])) * 0.85
-            draw_selection_ring(entity.pos[0], entity.pos[2], radius=radius)
+            draw_selection_ring(
+                entity.pos[0],
+                entity.pos[2],
+                radius=radius,
+                color=resolved_color,
+            )
 
             attack_range = getattr(entity, "attack_range", None)
             if attack_range:
@@ -87,7 +122,7 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
             draw_cube(
                 center=tuple(entity.pos),
                 size=tuple(entity.size),
-                color=entity.color,
+                color=resolved_color,
             )
 
     # Iscrtaj metke koji trenutno lete ka svojim metama

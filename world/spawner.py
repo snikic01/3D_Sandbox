@@ -1,13 +1,232 @@
 from world.buildings import Building
+from world.factions import get_slot_spec
 from world.units import Creep, Hero
+
+DEFAULT_BUILDING_SIZES = {
+    "farm": (4.0, 1.5, 4.0),
+    "turret": (1.5, 1.5, 1.5),
+}
+
+DEFAULT_ENTITY_Y = {
+    "hero": 0.5,
+    "creep": 0.4,
+    "farm": 0.75,
+    "turret": 0.75,
+}
+
+
+def _resolve_slot_spec(item: dict):
+    raw_slot = item.get("slot") or item.get("slot_id")
+    if isinstance(raw_slot, str) and raw_slot.strip():
+        return get_slot_spec(raw_slot.strip().lower())
+
+    # Kompatibilnost sa starim stringovima "player" / "enemy" ili numeričkim timovima
+    raw_team = item.get("team")
+    if isinstance(raw_team, str):
+        low = raw_team.strip().lower()
+        if low in ("enemy", "hostile", "neutral_hostile"):
+            return get_slot_spec("neutral_hostile")
+        if low in ("neutral_passive", "passive"):
+            return get_slot_spec("neutral_passive")
+        return get_slot_spec("p1")
+    if isinstance(raw_team, int):
+        if raw_team == -1:
+            return get_slot_spec("neutral_passive")
+        if raw_team == -2:
+            return get_slot_spec("neutral_hostile")
+        if 0 <= raw_team < 24:
+            return get_slot_spec(f"p{raw_team + 1}")
+    return get_slot_spec("p1")
 
 
 def create_initial_entities():
     """Kreira početne jedinice i građevine na mapi bez kružnih uvoza."""
-    return [
-        Hero(name="Heroj 1", pos=(0.0, 0.5, 0.0)),
-        Creep(name="Creep 1", pos=(-2.0, 0.4, 2.0)),
-        Creep(name="Creep 1", pos=(-3.0, 0.5, 3.0)),
-        Building(name="Farma 1", building_type="farm", pos=(-3.0, 0.75, -2.0), size=(4.0, 1.5, 4.0)),
-        Building(name="Turret 1", building_type="turret", pos=(3.0, 0.75, -3.0), size=(1.5, 1.5, 1.5)),
-    ]
+    p1 = get_slot_spec("p1")
+    nh = get_slot_spec("neutral_hostile")
+
+    hero = Hero(name="Heroj 1", pos=(0.0, 0.5, 0.0))
+    hero.slot_id = p1.slot_id
+    hero.team = p1.default_team
+
+    c1 = Creep(name="Creep 1", pos=(-2.0, 0.4, 2.0))
+    c1.slot_id = nh.slot_id
+    c1.team = nh.default_team
+
+    c2 = Creep(name="Creep 2", pos=(-3.0, 0.5, 3.0))
+    c2.slot_id = nh.slot_id
+    c2.team = nh.default_team
+
+    farm = Building(
+        name="Farma 1",
+        building_type="farm",
+        pos=(-3.0, 0.75, -2.0),
+        size=(4.0, 1.5, 4.0),
+        color=p1.color_rgb,
+        team=p1.default_team,
+    )
+    farm.slot_id = p1.slot_id
+
+    turret = Building(
+        name="Turret 1",
+        building_type="turret",
+        pos=(3.0, 0.75, -3.0),
+        size=(1.5, 1.5, 1.5),
+        color=p1.color_rgb,
+        team=p1.default_team,
+    )
+    turret.slot_id = p1.slot_id
+
+    return [hero, c1, c2, farm, turret]
+
+
+def spawn_entities_from_map(map_data: dict):
+    """Kreira entitete iz učitanog .rtsmap rečnika; vraća početne ako nema zapisa."""
+    raw_entities = (map_data or {}).get("entities") or []
+    if not raw_entities:
+        return create_initial_entities()
+
+    spawned = []
+    hero_count = 0
+    creep_count = 0
+    building_count = 0
+
+    for item in raw_entities:
+        if not isinstance(item, dict):
+            continue
+
+        kind = str(item.get("kind", "")).lower()
+        ent_type = str(item.get("type", "")).lower()
+        x = float(item.get("x", 0.0))
+        z = float(item.get("z", 0.0))
+        spec = _resolve_slot_spec(item)
+        team_val = item.get("team", spec.default_team)
+        try:
+            team = int(team_val)
+        except (TypeError, ValueError):
+            team = spec.default_team
+
+        raw_color = item.get("color")
+        if isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3:
+            color = (float(raw_color[0]), float(raw_color[1]), float(raw_color[2]))
+        else:
+            color = spec.color_rgb
+
+        if kind == "building" or ent_type in DEFAULT_BUILDING_SIZES:
+            building_count += 1
+            b_type = ent_type if ent_type in DEFAULT_BUILDING_SIZES else "farm"
+            default_size = DEFAULT_BUILDING_SIZES[b_type]
+            raw_size = item.get("size")
+            if isinstance(raw_size, (list, tuple)) and len(raw_size) == 3:
+                size = (float(raw_size[0]), float(raw_size[1]), float(raw_size[2]))
+            else:
+                size = default_size
+
+            y = float(item.get("y", DEFAULT_ENTITY_Y.get(b_type, size[1] / 2.0)))
+            default_name = "Farma" if b_type == "farm" else "Turret"
+            name = str(item.get("name") or f"{default_name} {building_count}")
+            b = Building(
+                name=name,
+                building_type=b_type,
+                pos=(x, y, z),
+                size=size,
+                color=color,
+                team=team,
+            )
+            b.slot_id = spec.slot_id
+            spawned.append(b)
+
+        elif ent_type == "hero" or (kind == "unit" and ent_type == "hero"):
+            hero_count += 1
+            y = float(item.get("y", DEFAULT_ENTITY_Y["hero"]))
+            name = str(item.get("name") or f"Heroj {hero_count}")
+            h = Hero(name=name, pos=(x, y, z))
+            h.team = team
+            h.slot_id = spec.slot_id
+            if hasattr(h, "color"):
+                h.color = color
+            spawned.append(h)
+
+        elif kind == "unit" or ent_type == "creep":
+            creep_count += 1
+            y = float(item.get("y", DEFAULT_ENTITY_Y["creep"]))
+            name = str(item.get("name") or f"Creep {creep_count}")
+            c = Creep(name=name, pos=(x, y, z))
+            c.team = team
+            c.slot_id = spec.slot_id
+            if hasattr(c, "color"):
+                c.color = color
+            spawned.append(c)
+
+    return spawned if spawned else create_initial_entities()
+
+
+def entities_to_map_records(entities) -> list[dict]:
+    """Pretvara aktivne entitete iz sveta u serijalizovane zapise za .rtsmap."""
+    records = []
+    for idx, ent in enumerate(entities):
+        pos = getattr(ent, "pos", None)
+        if pos is None or len(pos) < 3:
+            x, y, z = 0.0, 0.0, 0.0
+        else:
+            x, y, z = float(pos[0]), float(pos[1]), float(pos[2])
+
+        name = str(getattr(ent, "name", f"Entity {idx + 1}"))
+        slot_id = str(getattr(ent, "slot_id", "p1"))
+        spec = get_slot_spec(slot_id)
+        team = getattr(ent, "team", spec.default_team)
+        color = getattr(ent, "color", spec.color_rgb)
+        color_list = [float(color[0]), float(color[1]), float(color[2])] if len(color) >= 3 else list(spec.color_rgb)
+
+        if isinstance(ent, Building):
+            b_type = str(getattr(ent, "building_type", "farm"))
+            size = getattr(ent, "size", DEFAULT_BUILDING_SIZES.get(b_type, (2.0, 1.5, 2.0)))
+            records.append(
+                {
+                    "id": f"b_{idx + 1}",
+                    "kind": "building",
+                    "type": b_type,
+                    "name": name,
+                    "slot": spec.slot_id,
+                    "team": team,
+                    "color": color_list,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "size": [float(size[0]), float(size[1]), float(size[2])],
+                    "yaw": 0.0,
+                }
+            )
+        elif isinstance(ent, Hero):
+            records.append(
+                {
+                    "id": f"u_{idx + 1}",
+                    "kind": "unit",
+                    "type": "hero",
+                    "name": name,
+                    "slot": spec.slot_id,
+                    "team": team,
+                    "color": color_list,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "yaw": 0.0,
+                }
+            )
+        elif isinstance(ent, Creep):
+            records.append(
+                {
+                    "id": f"u_{idx + 1}",
+                    "kind": "unit",
+                    "type": "creep",
+                    "name": name,
+                    "slot": spec.slot_id,
+                    "team": team,
+                    "color": color_list,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "yaw": 0.0,
+                }
+            )
+
+    return records

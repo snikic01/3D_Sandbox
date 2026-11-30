@@ -37,7 +37,7 @@ from OpenGL.GL import (
 
 
 def _discover_maps(maps_dir="maps"):
-    """Učitava dostupne mape iz maps/ foldera ili vraća podrazumevanu sandbox mapu."""
+    """Učitava dostupne .rtsmap (i .json) mape iz maps/ foldera ili vraća podrazumevanu sandbox mapu."""
     entries = [
         {
             "id": "default_sandbox",
@@ -48,14 +48,16 @@ def _discover_maps(maps_dir="maps"):
     ]
     base = Path(maps_dir)
     if base.exists() and base.is_dir():
-        for file in sorted(base.glob("*.json")):
+        files = sorted(list(base.glob("*.rtsmap")) + list(base.glob("*.json")))
+        for file in files:
             title = file.stem.replace("_", " ").title()
             desc = f"Korisnička mapa ({file.name})"
             try:
                 data = json.loads(file.read_text(encoding="utf-8"))
                 if isinstance(data, dict):
-                    title = str(data.get("name") or title)
-                    desc = str(data.get("description") or desc)
+                    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+                    title = str(meta.get("name") or data.get("name") or title)
+                    desc = str(meta.get("description") or data.get("description") or desc)
             except Exception:
                 pass
             entries.append(
@@ -129,7 +131,6 @@ class StartMenu:
         surf = pygame.Surface((width, height), pygame.SRCALPHA)
         surf.fill((14, 17, 23, 248))
 
-        # Gornji dekorativni okvir u WC3/rugged stilu
         header_rect = pygame.Rect(40, 28, width - 80, 92)
         pygame.draw.rect(surf, (24, 28, 36, 240), header_rect, border_radius=8)
         pygame.draw.rect(surf, (155, 120, 48, 255), header_rect, width=2, border_radius=8)
@@ -167,9 +168,10 @@ class StartMenu:
                 mouse_pos,
                 heading="MAP EDITOR",
                 lines=[
-                    "Editor mapa dolazi odmah nakon Single Player funkcionalnosti.",
+                    "Postavljaj i briši zgrade i jedinice u 3D sceni i čuvaj .rtsmap fajlove.",
                     "Mape sačuvane u maps/ folderu automatski će se pojaviti pri izboru mape.",
                 ],
+                primary_action=("Open Map Editor", "open_editor"),
             )
 
         if self.status_message:
@@ -197,7 +199,6 @@ class StartMenu:
             self._buttons.append((r, action))
             self._draw_button(surf, r, label, mouse_pos, accent=is_accent)
 
-        # Desni info panel
         panel = pygame.Rect(x + btn_w + 36, start_y, max(260, width - (x + btn_w + 106)), 316)
         pygame.draw.rect(surf, (22, 26, 34, 235), panel, border_radius=8)
         pygame.draw.rect(surf, (78, 86, 102, 255), panel, width=1, border_radius=8)
@@ -208,7 +209,7 @@ class StartMenu:
         info_lines = [
             "• Single Player: biraš mapu i ulaziš u 3D RTS scenu.",
             "• Multiplayer: mrežna igra (sledeća faza).",
-            "• Map Editor: pravljenje i čuvanje mapa (nakon SP).",
+            "• Map Editor: pravljenje i čuvanje .rtsmap mapa.",
             "• Settings: osnovna podešavanja kontrole i prikaza.",
         ]
         for i, line in enumerate(info_lines):
@@ -244,7 +245,6 @@ class StartMenu:
                 active=(idx == self.selected_map_idx),
             )
 
-        # Desni detalji izabrane mape
         detail_x = list_panel.right + 28
         detail_w = max(240, width - detail_x - 70)
         detail_panel = pygame.Rect(detail_x, top_y, detail_w, list_h)
@@ -262,7 +262,6 @@ class StartMenu:
         desc_surf = self._font_body.render(selected["description"], True, (205, 212, 224))
         surf.blit(desc_surf, (detail_panel.x + 20, detail_panel.y + 92))
 
-        # Donja dugmad Start Game i Back
         btn_y = height - 96
         start_rect = pygame.Rect(left_x, btn_y, 220, 48)
         back_rect = pygame.Rect(left_x + 240, btn_y, 160, 48)
@@ -298,7 +297,7 @@ class StartMenu:
         self._buttons.append((back_rect, "back_main"))
         self._draw_button(surf, back_rect, "Back", mouse_pos)
 
-    def _build_info_screen(self, surf, width, height, mouse_pos, heading, lines):
+    def _build_info_screen(self, surf, width, height, mouse_pos, heading, lines, primary_action=None):
         panel = pygame.Rect(70, 155, min(680, width - 140), max(220, height - 265))
         pygame.draw.rect(surf, (22, 26, 34, 240), panel, border_radius=8)
         pygame.draw.rect(surf, (95, 105, 124, 255), panel, width=1, border_radius=8)
@@ -310,12 +309,21 @@ class StartMenu:
             ls = self._font_body.render(line, True, (205, 212, 224))
             surf.blit(ls, (panel.x + 22, panel.y + 68 + i * 34))
 
-        back_rect = pygame.Rect(70, height - 96, 160, 48)
+        btn_y = height - 96
+        x_cursor = 70
+        if primary_action is not None:
+            label, act = primary_action
+            act_rect = pygame.Rect(x_cursor, btn_y, 240, 48)
+            self._buttons.append((act_rect, act))
+            self._draw_button(surf, act_rect, label, mouse_pos, accent=True)
+            x_cursor += 260
+
+        back_rect = pygame.Rect(x_cursor, btn_y, 160, 48)
         self._buttons.append((back_rect, "back_main"))
         self._draw_button(surf, back_rect, "Back", mouse_pos)
 
     def handle_event(self, event):
-        """Obrađuje klik na dugmad i tastere; vraća akciju ('start_singleplayer', 'exit', None) ili izabranu mapu."""
+        """Obrađuje klik na dugmad i tastere; vraća akciju ('start_singleplayer', 'open_editor', 'exit', None)."""
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 if self.screen != "main":
@@ -337,6 +345,9 @@ class StartMenu:
                     elif action == "go_editor":
                         self.screen = "editor_info"
                         self.status_message = ""
+                    elif action == "open_editor":
+                        chosen_map = self.maps[self.selected_map_idx] if self.maps else None
+                        return {"action": "open_editor", "map": chosen_map}
                     elif action == "go_settings":
                         self.screen = "settings"
                         self.status_message = ""

@@ -6,7 +6,18 @@ from renderer.farm_renderer import draw_portable_farm
 from renderer.primitives import draw_ghost_building
 from renderer.turret_renderer import draw_portable_turret
 from world.buildings import Building
+from world.factions import get_slot_spec
 from world.placement import has_build_obstruction
+
+
+def _entity_faction_color(entity, fallback):
+    col = getattr(entity, "color", None)
+    if col is not None and len(col) >= 3:
+        return (float(col[0]), float(col[1]), float(col[2]))
+    slot_id = getattr(entity, "slot_id", None)
+    if slot_id:
+        return get_slot_spec(slot_id).color_rgb
+    return fallback
 
 
 class BuildController:
@@ -53,17 +64,18 @@ class BuildController:
             return True
         return False
 
-    def get_specs(self, btype):
+    def get_specs(self, btype, builder=None):
+        default_col = (0.90, 0.45, 0.25) if btype == "turret" else (0.42, 0.31, 0.20)
+        col = _entity_faction_color(builder, default_col)
         if btype == "turret":
             return {
-            "size": (1.2, 1.2, 1.2),
-            "ghost_color": (0.90, 0.45, 0.25),
-            "name": f"Turret {self.building_counter}",
-        }
-        # Površina 4.0 x 4.0 = 16 (4x veća osnova od 2.0 x 2.0 = 4 kod turret-a)
+                "size": (1.2, 1.2, 1.2),
+                "ghost_color": col,
+                "name": f"Turret {self.building_counter}",
+            }
         return {
             "size": (4.0, 1.5, 4.0),
-            "ghost_color": (0.42, 0.31, 0.20),
+            "ghost_color": col,
             "name": f"Farma {self.building_counter}",
         }
 
@@ -89,7 +101,7 @@ class BuildController:
         else:
             alpha = 0.50
             tint = (0.22, 0.85, 0.45)
-            tint_strength = 0.32
+            tint_strength = 0.20
 
         if btype == "turret":
             draw_portable_turret(
@@ -110,7 +122,7 @@ class BuildController:
             preview_color = (0.95, 0.18, 0.15) if obstructed else color
             draw_ghost_building(gx, gz, size=size, color=preview_color)
 
-    def draw_preview(self, mx, my, width, height, hud, entities=None):
+    def draw_preview(self, mx, my, width, height, hud, entities=None, selected_entity=None):
         if not self.is_active:
             return
         if hud.is_point_over_hud(mx, my, width, height):
@@ -121,7 +133,7 @@ class BuildController:
             return
 
         gx, gz = ground_hit
-        specs = self.get_specs(self.pending_build_type)
+        specs = self.get_specs(self.pending_build_type, builder=selected_entity)
         size = specs["size"]
         pos = (gx, size[1] * 0.5, gz)
         obstructed = self._is_obstructed(pos, size, entities)
@@ -134,7 +146,7 @@ class BuildController:
             obstructed=obstructed,
         )
 
-    def handle_world_click(self, button, mx, my, height, entities):
+    def handle_world_click(self, button, mx, my, height, entities, selected_entity=None):
         """
         Obrađuje klik na 3D svijet dok je režim gradnje aktivan.
         Vraća True ako je događaj obrađen u okviru gradnje (da ga običan klik ne bi ponovio).
@@ -150,12 +162,17 @@ class BuildController:
             ground_hit = screen_to_ground_xz(mx, my, height)
             if ground_hit is not None:
                 hx, hz = ground_hit
-                specs = self.get_specs(self.pending_build_type)
+                specs = self.get_specs(self.pending_build_type, builder=selected_entity)
                 size = specs["size"]
                 pos = (hx, size[1] * 0.5, hz)
 
                 if self._is_obstructed(pos, size, entities):
                     return True
+
+                slot_id = getattr(selected_entity, "slot_id", "p1") if selected_entity else "p1"
+                spec = get_slot_spec(slot_id)
+                team = getattr(selected_entity, "team", spec.default_team) if selected_entity else spec.default_team
+                color = _entity_faction_color(selected_entity, spec.color_rgb)
 
                 self.building_counter += 1
                 new_building = Building(
@@ -163,7 +180,10 @@ class BuildController:
                     building_type=self.pending_build_type,
                     pos=pos,
                     size=size,
+                    color=color,
+                    team=team,
                 )
+                new_building.slot_id = spec.slot_id
                 entities.append(new_building)
                 self.cancel()
             return True

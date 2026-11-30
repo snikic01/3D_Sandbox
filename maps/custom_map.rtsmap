@@ -1,0 +1,518 @@
+{
+  "format": "3d_rts_map",
+  "version": 1,
+  "meta": {
+    "name": "Custom Map",
+    "author": "editor",
+    "max_players": 24
+  },
+  "terrain": {
+    "width": 64,
+    "depth": 64,
+    "tile_size": 2.0,
+    "default_ground": "grass",
+    "elevation": []
+  },
+  "entities": [
+    {
+      "id": "b_1",
+      "kind": "building",
+      "type": "farm",
+      "owner": 0,
+      "x": -15.0,
+      "y": 0.75,
+      "z": -1.0,
+      "yaw": 0.0,
+      "name": "Farma 3",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ],
+      "size": [
+        4.0,
+        1.5,
+        4.0
+      ]
+    },
+    {
+      "id": "b_2",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": -11.0,
+      "y": 0.75,
+      "z": 1.0,
+      "yaw": 0.0,
+      "name": "Turret 2",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "b_3",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": -11.0,
+      "y": 0.75,
+      "z": -3.0,
+      "yaw": 0.0,
+      "name": "Turret 3",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "b_4",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": -17.0,
+      "y": 0.75,
+      "z": 3.0,
+      "yaw": 0.0,
+      "name": "Turret 4",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "b_5",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": -17.0,
+      "y": 0.75,
+      "z": -6.0,
+      "yaw": 0.0,
+      "name": "Turret 5",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "u_6",
+      "kind": "unit",
+      "type": "hero",
+      "owner": 0,
+      "x": -14.0,
+      "y": 0.5,
+      "z": 3.0,
+      "yaw": 0.0,
+      "name": "Heroj 2",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ]
+    },
+    {
+      "id": "u_7",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -15.0,
+      "y": 0.4000000059604645,
+      "z": 5.0,
+      "yaw": 0.0,
+      "name": "Creep 3",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ]
+    },
+    {
+      "id": "u_8",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -14.0,
+      "y": 0.4000000059604645,
+      "z": 5.0,
+      "yaw": 0.0,
+      "name": "Creep 4",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ]
+    },
+    {
+      "id": "u_9",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -13.0,
+      "y": 0.4000000059604645,
+      "z": 5.0,
+      "yaw": 0.0,
+      "name": "Creep 5",
+      "slot": "p1",
+      "team": 0,
+      "color": [
+        0.88,
+        0.16,
+        0.16
+      ]
+    },
+    {
+      "id": "b_10",
+      "kind": "building",
+      "type": "farm",
+      "owner": 0,
+      "x": 16.0,
+      "y": 0.75,
+      "z": 4.0,
+      "yaw": 0.0,
+      "name": "Farma 5",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ],
+      "size": [
+        4.0,
+        1.5,
+        4.0
+      ]
+    },
+    {
+      "id": "b_11",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": 14.0,
+      "y": 0.75,
+      "z": 8.0,
+      "yaw": 0.0,
+      "name": "Turret 6",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "b_12",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": 18.0,
+      "y": 0.75,
+      "z": 8.0,
+      "yaw": 0.0,
+      "name": "Turret 7",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "b_13",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": 18.0,
+      "y": 0.75,
+      "z": 0.0,
+      "yaw": 0.0,
+      "name": "Turret 8",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "b_14",
+      "kind": "building",
+      "type": "turret",
+      "owner": 0,
+      "x": 14.0,
+      "y": 0.75,
+      "z": 0.0,
+      "yaw": 0.0,
+      "name": "Turret 9",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ],
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    },
+    {
+      "id": "u_15",
+      "kind": "unit",
+      "type": "hero",
+      "owner": 0,
+      "x": 12.0,
+      "y": 0.5,
+      "z": 4.0,
+      "yaw": 0.0,
+      "name": "Heroj 3",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ]
+    },
+    {
+      "id": "u_16",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": 12.0,
+      "y": 0.4000000059604645,
+      "z": 6.0,
+      "yaw": 0.0,
+      "name": "Creep 6",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ]
+    },
+    {
+      "id": "u_17",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": 11.0,
+      "y": 0.4000000059604645,
+      "z": 6.0,
+      "yaw": 0.0,
+      "name": "Creep 7",
+      "slot": "p2",
+      "team": 1,
+      "color": [
+        0.16,
+        0.42,
+        0.92
+      ]
+    },
+    {
+      "id": "u_18",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -2.0,
+      "y": 0.4000000059604645,
+      "z": 18.0,
+      "yaw": 0.0,
+      "name": "Creep 8",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.74,
+        0.76,
+        0.8
+      ]
+    },
+    {
+      "id": "u_19",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -1.0,
+      "y": 0.4000000059604645,
+      "z": 18.0,
+      "yaw": 0.0,
+      "name": "Creep 9",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.74,
+        0.76,
+        0.8
+      ]
+    },
+    {
+      "id": "u_20",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": 0.0,
+      "y": 0.4000000059604645,
+      "z": 18.0,
+      "yaw": 0.0,
+      "name": "Creep 10",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.74,
+        0.76,
+        0.8
+      ]
+    },
+    {
+      "id": "u_21",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": 1.0,
+      "y": 0.4000000059604645,
+      "z": 18.0,
+      "yaw": 0.0,
+      "name": "Creep 11",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.74,
+        0.76,
+        0.8
+      ]
+    },
+    {
+      "id": "u_22",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -3.0,
+      "y": 0.4000000059604645,
+      "z": 18.0,
+      "yaw": 0.0,
+      "name": "Creep 12",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.74,
+        0.76,
+        0.8
+      ]
+    },
+    {
+      "id": "u_23",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": 2.0,
+      "y": 0.4000000059604645,
+      "z": 18.0,
+      "yaw": 0.0,
+      "name": "Creep 13",
+      "slot": "neutral_hostile",
+      "team": -2,
+      "color": [
+        0.74,
+        0.76,
+        0.8
+      ]
+    },
+    {
+      "id": "u_24",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": 12.0,
+      "y": 0.4000000059604645,
+      "z": 10.0,
+      "yaw": 0.0,
+      "name": "Creep 14",
+      "slot": "neutral_passive",
+      "team": -1,
+      "color": [
+        0.24,
+        0.26,
+        0.29
+      ]
+    },
+    {
+      "id": "u_25",
+      "kind": "unit",
+      "type": "creep",
+      "owner": 0,
+      "x": -10.0,
+      "y": 0.4000000059604645,
+      "z": 4.0,
+      "yaw": 0.0,
+      "name": "Creep 15",
+      "slot": "neutral_passive",
+      "team": -1,
+      "color": [
+        0.24,
+        0.26,
+        0.29
+      ]
+    }
+  ]
+}

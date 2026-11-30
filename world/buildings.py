@@ -1,5 +1,6 @@
 import math
 from world.entities import Entity
+from world.factions import are_entities_hostile
 from world.projectiles import Projectile
 
 
@@ -17,6 +18,8 @@ class Building(Entity):
         max_hp=None,
         armor=None,
     ):
+        self.building_type = building_type
+
         # Podrazumevana boja prema tipu zgrade ako nije prosleđena
         if color is None:
             color = (0.90, 0.45, 0.25) if building_type == "turret" else (0.30, 0.80, 0.50)
@@ -59,14 +62,14 @@ class Building(Entity):
             self.update_dying(dt)
             return None
 
-        if self.kind == "farm":
+        if self.building_type == "farm":
             # Periodično generisanje prihoda na svakih income_interval sekundi
             self._income_timer += dt
             if self._income_timer >= self.income_interval:
                 self._income_timer -= self.income_interval
                 return {"type": "income", "amount": self.income_amount, "team": self.team}
 
-        elif self.kind == "turret":
+        elif self.building_type == "turret":
             # Smanjuj cooldown napada i vrati novokreirani Projectile ako je kula opalila
             self._attack_timer = max(0.0, self._attack_timer - dt)
             self.target = None
@@ -80,12 +83,11 @@ class Building(Entity):
         nearest_enemy = None
         nearest_dist = self.attack_range
 
-        # Traži najbližeg živog protivnika različitog tima unutar dometa kule
+        # Traži najbližeg živog neprijatelja unutar dometa kule (poštujući neutral_passive pravila)
         for other in all_entities:
             if other is self or not getattr(other, "is_alive", True) or getattr(other, "is_dying", False):
                 continue
-            other_team = getattr(other, "team", None)
-            if other_team is None or other_team == self.team:
+            if not are_entities_hostile(self, other):
                 continue
 
             dist = math.hypot(float(other.pos[0] - self.pos[0]), float(other.pos[2] - self.pos[2]))
