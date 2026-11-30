@@ -1,9 +1,19 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from world.entities import Entity
+
+
+@dataclass(frozen=True)
+class DoodadPart:
+    """Jedan vizuelni dio prop-a (npr. stablo, grana, krošnjica) definisan u samom modulu prop-a."""
+    shape: str = "sphere"  # "sphere" | "box"
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)   # relativno na (px, base_y, pz), skalirano sa (sx, sy, sz)
+    dims: tuple[float, float, float] = (0.25, 0.25, 0.25)    # za "sphere": radijusi (rx, ry, rz); za "box": pune dimenzije (w, h, d)
+    color_shift: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    use_trunk_color: bool = False
 
 
 @dataclass(frozen=True)
@@ -15,6 +25,7 @@ class DoodadSpec:
     color: tuple[float, float, float]
     blocks_placement: bool = True
     selectable: bool = False
+    parts: tuple[DoodadPart, ...] = field(default_factory=tuple)
 
 
 def build_doodad_entity(

@@ -1,7 +1,48 @@
 from __future__ import annotations
 
+from OpenGL.GL import (
+    GL_MODELVIEW,
+    glColor3f,
+    glMatrixMode,
+    glPopMatrix,
+    glPushMatrix,
+    glScalef,
+    glTranslatef,
+)
+from OpenGL.GLU import (
+    GLU_FILL,
+    GLU_SMOOTH,
+    gluNewQuadric,
+    gluQuadricDrawStyle,
+    gluQuadricNormals,
+    gluSphere,
+)
+
 from renderer.primitives import draw_cube
 from world.doodads import get_doodad_spec
+
+_QUADRIC = None
+
+
+def _get_quadric():
+    global _QUADRIC
+    if _QUADRIC is None:
+        _QUADRIC = gluNewQuadric()
+        gluQuadricDrawStyle(_QUADRIC, GLU_FILL)
+        gluQuadricNormals(_QUADRIC, GLU_SMOOTH)
+    return _QUADRIC
+
+
+def _clamp01(v: float) -> float:
+    return min(1.0, max(0.0, float(v)))
+
+
+def _shift_color(col, shift=(0.0, 0.0, 0.0)):
+    return (
+        _clamp01(col[0] + shift[0]),
+        _clamp01(col[1] + shift[1]),
+        _clamp01(col[2] + shift[2]),
+    )
 
 
 def _apply_tint(base_color, tint=None, tint_strength: float = 0.0):
@@ -23,10 +64,33 @@ def _resolve_vec3(raw, fallback: tuple[float, float, float]) -> tuple[float, flo
     return (float(fallback[0]), float(fallback[1]), float(fallback[2]))
 
 
+def _draw_sphere_part(
+    center: tuple[float, float, float],
+    radii: tuple[float, float, float],
+    color: tuple[float, float, float],
+    slices: int = 14,
+    stacks: int = 10,
+):
+    rx, ry, rz = float(radii[0]), float(radii[1]), float(radii[2])
+    if rx <= 1e-4 or ry <= 1e-4 or rz <= 1e-4:
+        return
+
+    try:
+        q = _get_quadric()
+        glMatrixMode(GL_MODELVIEW)
+        glPushMatrix()
+        glTranslatef(float(center[0]), float(center[1]), float(center[2]))
+        glScalef(rx, ry, rz)
+        glColor3f(_clamp01(color[0]), _clamp01(color[1]), _clamp01(color[2]))
+        gluSphere(q, 1.0, slices, stacks)
+        glPopMatrix()
+    except Exception:
+        draw_cube(center=center, size=(rx * 2.0, ry * 2.0, rz * 2.0), color=color)
+
+
 def draw_doodad(entity, alpha: float = 1.0, tint=None, tint_strength: float = 0.0):
     raw_id = getattr(entity, "doodad_id", None) or getattr(entity, "type", None)
     spec = get_doodad_spec(raw_id)
-    doodad_id = spec.doodad_id
 
     sx, sy, sz = _resolve_vec3(getattr(entity, "size", None), spec.size)
     default_pos = (0.0, sy * 0.5, 0.0)
@@ -37,58 +101,28 @@ def draw_doodad(entity, alpha: float = 1.0, tint=None, tint_strength: float = 0.
     main_col = _apply_tint(base_col, tint=tint, tint_strength=tint_strength)
     trunk_col = _apply_tint((0.42, 0.25, 0.12), tint=tint, tint_strength=tint_strength)
 
-    if spec.category == "trees" or doodad_id in ("tree_oak", "tree_pine"):
-        # Stablo u donjem delu
-        trunk_h = sy * 0.42
-        trunk_w = sx * 0.24
-        trunk_d = sz * 0.24
-        draw_cube(
-            center=(px, base_y + trunk_h * 0.5, pz),
-            size=(trunk_w, trunk_h, trunk_d),
-            color=trunk_col,
-        )
+    if spec.parts:
+        for part in spec.parts:
+            ox = px + float(part.offset[0]) * sx
+            oy = base_y + float(part.offset[1]) * sy
+            oz = pz + float(part.offset[2]) * sz
 
-        # Krošnja iznad stabla (specifična širina po tipu drveta)
-        canopy_h = sy * 0.65
-        canopy_scale = 0.85 if doodad_id == "tree_pine" else 1.0
-        canopy_w = sx * canopy_scale
-        canopy_d = sz * canopy_scale
-        draw_cube(
-            center=(px, base_y + trunk_h + canopy_h * 0.42, pz),
-            size=(canopy_w, canopy_h, canopy_d),
-            color=main_col,
-        )
-    elif spec.category == "rocks" or doodad_id in ("rock_small", "rock_large"):
-        # Glavni blok kamena + manji gornji sloj za reljef
-        draw_cube(
-            center=(px, base_y + sy * 0.45, pz),
-            size=(sx, sy * 0.90, sz),
-            color=main_col,
-        )
-        top_col = _apply_tint(
-            (
-                min(1.0, main_col[0] + 0.08),
-                min(1.0, main_col[1] + 0.08),
-                min(1.0, main_col[2] + 0.08),
-            ),
-            tint=tint,
-            tint_strength=tint_strength,
-        )
-        draw_cube(
-            center=(px + sx * 0.08, base_y + sy * 0.82, pz - sz * 0.06),
-            size=(sx * 0.58, sy * 0.36, sz * 0.58),
-            color=top_col,
-        )
-    elif doodad_id == "bush":
-        draw_cube(
-            center=(px, base_y + sy * 0.5, pz),
-            size=(sx, sy, sz),
-            color=main_col,
-        )
-    else:
-        # Stub ruševine ili ostali propovi iz kategorije "props"
-        draw_cube(
-            center=(px, py, pz),
-            size=(sx, sy, sz),
-            color=main_col,
-        )
+            raw_base = trunk_col if part.use_trunk_color else main_col
+            part_col = _shift_color(raw_base, part.color_shift)
+
+            if part.shape == "sphere":
+                _draw_sphere_part(
+                    center=(ox, oy, oz),
+                    radii=(float(part.dims[0]) * sx, float(part.dims[1]) * sy, float(part.dims[2]) * sz),
+                    color=part_col,
+                )
+            else:
+                draw_cube(
+                    center=(ox, oy, oz),
+                    size=(float(part.dims[0]) * sx, float(part.dims[1]) * sy, float(part.dims[2]) * sz),
+                    color=part_col,
+                )
+        return
+
+    # Fallback ako neki prop nema definisane parts
+    draw_cube(center=(px, py, pz), size=(sx, sy, sz), color=main_col)
