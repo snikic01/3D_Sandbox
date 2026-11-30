@@ -1,6 +1,6 @@
 from pathlib import Path
 import pygame
-from pygame.locals import DOUBLEBUF, OPENGL
+from pygame.locals import DOUBLEBUF, FULLSCREEN, OPENGL, RESIZABLE
 
 from core.build_controller import BuildController
 from core.input_handler import InputHandler
@@ -19,6 +19,23 @@ from world.map_io import load_map
 from world.spawner import create_initial_entities, spawn_entities_from_map
 
 GAME_CAPTION = "Moj 3D Engine - Sandbox"
+
+
+def _apply_display_mode(fullscreen: bool, fallback_size: tuple[int, int] = (960, 640)) -> tuple[int, int]:
+    """Postavlja fullscreen ili windowed OpenGL prozor i vraća aktuelne (width, height)."""
+    info = pygame.display.Info()
+    if fullscreen:
+        w = info.current_w if info.current_w > 0 else fallback_size[0]
+        h = info.current_h if info.current_h > 0 else fallback_size[1]
+        flags = DOUBLEBUF | OPENGL | FULLSCREEN
+    else:
+        w, h = fallback_size
+        flags = DOUBLEBUF | OPENGL | RESIZABLE
+
+    pygame.display.set_mode((w, h), flags)
+    pygame.display.set_caption(GAME_CAPTION)
+    init_context()
+    return w, h
 
 
 def _reset_singleplayer_world(selected_map=None):
@@ -56,11 +73,10 @@ def _consume_header_menu_click(top_header):
 def main():
     """Glavna petlja 3D RTS engine-a: početni meni, editor mapa, pauza/meni u igri, simulacija, render i HUD."""
     pygame.init()
-    width, height = 960, 640
-    pygame.display.set_mode((width, height), DOUBLEBUF | OPENGL)
-    pygame.display.set_caption(GAME_CAPTION)
+    windowed_size = (960, 640)
+    is_fullscreen = True
+    width, height = _apply_display_mode(is_fullscreen, windowed_size)
 
-    init_context()
     camera = Camera()
     start_menu = StartMenu(maps_dir="maps")
     top_header = TopHeader()
@@ -78,6 +94,11 @@ def main():
     clock = pygame.time.Clock()
     running = True
 
+    def toggle_fullscreen():
+        nonlocal is_fullscreen, width, height
+        is_fullscreen = not is_fullscreen
+        width, height = _apply_display_mode(is_fullscreen, windowed_size)
+
     while running:
         dt = min(clock.tick(60) / 1000.0, 0.1)
 
@@ -86,14 +107,20 @@ def main():
                 if event.type == pygame.QUIT:
                     running = False
                     break
-                if event.type == pygame.VIDEORESIZE:
+                if event.type == pygame.VIDEORESIZE and not is_fullscreen:
                     width, height = event.w, event.h
+                    windowed_size = (width, height)
+                    init_context()
 
-                if event.type == pygame.KEYDOWN and event.key == pygame.K_e:
-                    editor.new_map(name="Custom Map", filename="custom_map.rtsmap")
-                    editor_ui.reset_overlays()
-                    mode = "editor"
-                    break
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT)):
+                        toggle_fullscreen()
+                        continue
+                    if event.key == pygame.K_e:
+                        editor.new_map(name="Custom Map", filename="custom_map.rtsmap")
+                        editor_ui.reset_overlays()
+                        mode = "editor"
+                        break
 
                 result = start_menu.handle_event(event)
                 if result:
@@ -134,8 +161,16 @@ def main():
                 if event.type == pygame.QUIT:
                     running = False
                     break
-                if event.type == pygame.VIDEORESIZE:
+                if event.type == pygame.VIDEORESIZE and not is_fullscreen:
                     width, height = event.w, event.h
+                    windowed_size = (width, height)
+                    init_context()
+
+                if event.type == pygame.KEYDOWN and (
+                    event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT))
+                ):
+                    toggle_fullscreen()
+                    continue
 
                 ui_res = editor_ui.handle_event(event, editor)
                 ui_action = ui_res.get("action")
@@ -233,12 +268,10 @@ def main():
                 keys = pygame.key.get_pressed()
                 camera.update(keys, dt, width, height, enable_edge_pan=True)
 
-            # Jedan prolaz kroz scenu postavlja matricu kamere potrebnu za gluUnProject
             mx, my = pygame.mouse.get_pos()
             editor_preview = None
             over_ui = editor_ui.is_point_over_ui((mx, my)) or editor_ui.confirm_exit_unsaved
             if not over_ui:
-                # Prvo primeni kameru da bi modelview/projection matrice bile sveže
                 camera.apply_view(width, height)
                 hit = editor.screen_to_ground_xz(mx, my, height)
                 if hit is not None and hasattr(editor, "build_ghost_preview"):
@@ -290,8 +323,16 @@ def main():
                 if event.type == pygame.QUIT:
                     running = False
                     break
-                if event.type == pygame.VIDEORESIZE:
+                if event.type == pygame.VIDEORESIZE and not is_fullscreen:
                     width, height = event.w, event.h
+                    windowed_size = (width, height)
+                    init_context()
+
+                if event.type == pygame.KEYDOWN and (
+                    event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT))
+                ):
+                    toggle_fullscreen()
+                    continue
 
                 outcome = pause_menu.handle_event(event)
                 if outcome == "restart_game":
@@ -326,6 +367,12 @@ def main():
             pause_menu.render(width, height)
             pygame.display.flip()
             continue
+
+        for ev in pygame.event.get(pygame.KEYDOWN):
+            if ev.key == pygame.K_F11 or (ev.key == pygame.K_RETURN and (ev.mod & pygame.KMOD_ALT)):
+                toggle_fullscreen()
+            else:
+                pygame.event.post(ev)
 
         running = input_handler.handle_events(entities, width, height)
         if not running:
