@@ -395,6 +395,33 @@ class MapEditorUI:
                             self.terrain_brush = act.split(":", 1)[1]
                             editor.status_message = f"Terrain četkica: {self.terrain_brush}"
                             return {"consumed": True, "action": None}
+                        if act.startswith("terrain_ground:") and event.button == 1:
+                            g_id = act.split(":", 1)[1]
+                            editor.terrain_ground_type = g_id
+                            editor.terrain_brush_mode = "paint_ground"
+                            self.terrain_brush = g_id
+                            editor.status_message = f"Podloga: {g_id}"
+                            return {"consumed": True, "action": None}
+                        if act.startswith("terrain_mode:") and event.button == 1:
+                            m_id = act.split(":", 1)[1]
+                            editor.terrain_brush_mode = m_id
+                            self.terrain_brush = m_id
+                            editor.status_message = f"Režim terena: {m_id}"
+                            return {"consumed": True, "action": None}
+                        if act == "cycle_terrain_radius" and event.button in (1, 3):
+                            step = 1 if event.button == 1 else -1
+                            if hasattr(editor, "cycle_terrain_brush_radius"):
+                                try:
+                                    editor.cycle_terrain_brush_radius(step=step)
+                                except TypeError:
+                                    editor.cycle_terrain_brush_radius()
+                            else:
+                                radii = (0.5, 1.0, 2.0, 3.0, 5.0)
+                                cur = float(getattr(editor, "terrain_brush_radius", 1.0))
+                                idx = radii.index(cur) if cur in radii else 1
+                                editor.terrain_brush_radius = radii[(idx + step) % len(radii)]
+                                editor.status_message = f"Radijus četkice: {editor.terrain_brush_radius:g}"
+                            return {"consumed": True, "action": None}
                         if act == "cycle_slot":
                             step = 1 if event.button == 1 else -1
                             if hasattr(editor, "cycle_slot"):
@@ -426,7 +453,7 @@ class MapEditorUI:
                 return {"consumed": True, "action": None}
 
         return {"consumed": False, "action": None}
-
+    
     def render(self, width: int, height: int, editor):
         mouse_pos = pygame.mouse.get_pos()
         surf = self._build_surface(width, height, editor, mouse_pos)
@@ -489,3 +516,103 @@ class MapEditorUI:
         if self._tex_id is not None:
             glDeleteTextures([self._tex_id])
             self._tex_id = None
+
+    def _draw_terrain_tab(self, surf, content_y: int, editor, mouse_pos: tuple[int, int]):
+        grounds = (
+            ("grass", "Grass"),
+            ("dirt", "Dirt"),
+            ("rock", "Rock"),
+            ("zombie_sludge", "Sludge"),
+        )
+        cur_mode = getattr(editor, "terrain_brush_mode", "paint_ground")
+        cur_ground = getattr(editor, "terrain_ground_type", "grass")
+        cur_radius = float(getattr(editor, "terrain_brush_radius", 1.0))
+
+        x_cur = 12
+        for g_key, g_label in grounds:
+            r = pygame.Rect(x_cur, content_y, 88, 30)
+            self._buttons.append((r, f"terrain_ground:{g_key}"))
+            is_act = (cur_mode == "paint_ground") and (cur_ground == g_key)
+            self._draw_btn(surf, r, g_label, mouse_pos, active=is_act)
+            x_cur += 94
+
+        for m_key, m_label in (("raise_height", "Raise +"), ("lower_height", "Lower -")):
+            r = pygame.Rect(x_cur + 4, content_y, 86, 30)
+            self._buttons.append((r, f"terrain_mode:{m_key}"))
+            self._draw_btn(surf, r, m_label, mouse_pos, active=(cur_mode == m_key))
+            x_cur += 92
+
+        water_add_rect = pygame.Rect(x_cur + 6, content_y, 82, 30)
+        self._buttons.append((water_add_rect, "terrain_mode:paint_water"))
+        self._draw_btn(surf, water_add_rect, "Water +", mouse_pos, active=(cur_mode == "paint_water"))
+
+        water_del_rect = pygame.Rect(x_cur + 94, content_y, 82, 30)
+        self._buttons.append((water_del_rect, "terrain_mode:erase_water"))
+        self._draw_btn(
+            surf,
+            water_del_rect,
+            "Water -",
+            mouse_pos,
+            active=(cur_mode == "erase_water"),
+            danger=(cur_mode == "erase_water"),
+        )
+
+        rad_rect = pygame.Rect(12, content_y + 36, 126, 30)
+        self._buttons.append((rad_rect, "cycle_terrain_radius"))
+        self._draw_btn(surf, rad_rect, f"Radius: {cur_radius:g}", mouse_pos)
+
+        info_txt = self._font_small.render(
+            "LMB / Drag: Teren / Visina / Voda | RMB: Spuštanje / Brisanje vode",
+            True,
+            (185, 195, 212),
+        )
+        surf.blit(info_txt, (148, content_y + 43))
+        grounds = (
+            ("grass", "Grass"),
+            ("dirt", "Dirt"),
+            ("rock", "Rock"),
+            ("zombie_sludge", "Sludge"),
+        )
+        cur_mode = getattr(editor, "terrain_brush_mode", "paint_ground")
+        cur_ground = getattr(editor, "terrain_ground_type", "grass")
+        cur_radius = getattr(editor, "terrain_brush_radius", 1)
+
+        x_cur = 12
+        for g_key, g_label in grounds:
+            r = pygame.Rect(x_cur, content_y, 88, 30)
+            self._buttons.append((r, f"terrain_ground:{g_key}"))
+            is_act = (cur_mode == "paint_ground") and (cur_ground == g_key)
+            self._draw_btn(surf, r, g_label, mouse_pos, active=is_act)
+            x_cur += 94
+
+        for m_key, m_label in (("raise_height", "Raise +"), ("lower_height", "Lower -")):
+            r = pygame.Rect(x_cur + 4, content_y, 86, 30)
+            self._buttons.append((r, f"terrain_mode:{m_key}"))
+            self._draw_btn(surf, r, m_label, mouse_pos, active=(cur_mode == m_key))
+            x_cur += 92
+
+        water_add_rect = pygame.Rect(x_cur + 6, content_y, 82, 30)
+        self._buttons.append((water_add_rect, "terrain_mode:paint_water"))
+        self._draw_btn(surf, water_add_rect, "Water +", mouse_pos, active=(cur_mode == "paint_water"))
+
+        water_del_rect = pygame.Rect(x_cur + 94, content_y, 82, 30)
+        self._buttons.append((water_del_rect, "terrain_mode:erase_water"))
+        self._draw_btn(
+            surf,
+            water_del_rect,
+            "Water -",
+            mouse_pos,
+            active=(cur_mode == "erase_water"),
+            danger=(cur_mode == "erase_water"),
+        )
+
+        rad_rect = pygame.Rect(12, content_y + 36, 126, 30)
+        self._buttons.append((rad_rect, "cycle_terrain_radius"))
+        self._draw_btn(surf, rad_rect, f"Radius: {cur_radius}", mouse_pos)
+
+        info_txt = self._font_small.render(
+            "LMB / Drag: Teren / Visina / Voda | RMB: Spuštanje / Brisanje vode",
+            True,
+            (185, 195, 212),
+        )
+        surf.blit(info_txt, (148, content_y + 43))

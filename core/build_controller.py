@@ -24,10 +24,17 @@ def _entity_faction_color(entity, fallback):
 class BuildController:
     """Upravlja režimom gradnje, preview-om zgrade na podlozi, kreiranjem zgrada i akcijama zida/kapije."""
 
-    def __init__(self):
+    def __init__(self, terrain=None):
         self.pending_build_type = None
         self.pending_wall_orientation = "horizontal"
         self.building_counter = 1
+        self.terrain = terrain
+
+    def _ground_y(self, x: float, z: float, terrain=None) -> float:
+        t = terrain if terrain is not None else self.terrain
+        if t is not None and hasattr(t, "get_height_at_world"):
+            return float(t.get_height_at_world(float(x), float(z)))
+        return 0.0
 
     @property
     def is_active(self):
@@ -123,10 +130,9 @@ class BuildController:
             "name": f"Farma {self.building_counter}",
         }
 
-    def _is_obstructed(self, pos, size, entities):
-        if not entities:
-            return False
-        return has_build_obstruction(pos, size, entities)
+    def _is_obstructed(self, pos, size, entities, terrain=None):
+        t = terrain if terrain is not None else self.terrain
+        return has_build_obstruction(pos, size, entities or (), terrain=t)
 
     def _draw_ghost_for_type(self, btype, pos, size, color, obstructed):
         ghost_entity = SimpleNamespace(
@@ -166,7 +172,7 @@ class BuildController:
             preview_color = (0.95, 0.18, 0.15) if obstructed else color
             draw_ghost_building(gx, gz, size=size, color=preview_color)
 
-    def draw_preview(self, mx, my, width, height, hud, entities=None, selected_entity=None):
+    def draw_preview(self, mx, my, width, height, hud, entities=None, selected_entity=None, terrain=None):
         if not self.is_active:
             return
         if hud.is_point_over_hud(mx, my, width, height):
@@ -177,10 +183,11 @@ class BuildController:
             return
 
         gx, gz = ground_hit
+        gy = self._ground_y(gx, gz, terrain=terrain)
         specs = self.get_specs(self.pending_build_type, builder=selected_entity)
         size = specs["size"]
-        pos = (gx, size[1] * 0.5, gz)
-        obstructed = self._is_obstructed(pos, size, entities)
+        pos = (gx, gy + size[1] * 0.5, gz)
+        obstructed = self._is_obstructed(pos, size, entities, terrain=terrain)
 
         self._draw_ghost_for_type(
             self.pending_build_type,
@@ -190,7 +197,7 @@ class BuildController:
             obstructed=obstructed,
         )
 
-    def handle_world_click(self, button, mx, my, height, entities, selected_entity=None):
+    def handle_world_click(self, button, mx, my, height, entities, selected_entity=None, terrain=None):
         """
         Obrađuje klik na 3D svijet dok je režim gradnje aktivan.
         Vraća True ako je događaj obrađen u okviru gradnje (da ga običan klik ne bi ponovio).
@@ -206,11 +213,12 @@ class BuildController:
             ground_hit = screen_to_ground_xz(mx, my, height)
             if ground_hit is not None:
                 hx, hz = ground_hit
+                hy = self._ground_y(hx, hz, terrain=terrain)
                 specs = self.get_specs(self.pending_build_type, builder=selected_entity)
                 size = specs["size"]
-                pos = (hx, size[1] * 0.5, hz)
+                pos = (hx, hy + size[1] * 0.5, hz)
 
-                if self._is_obstructed(pos, size, entities):
+                if self._is_obstructed(pos, size, entities, terrain=terrain):
                     return True
 
                 slot_id = getattr(selected_entity, "slot_id", "p1") if selected_entity else "p1"
@@ -234,6 +242,9 @@ class BuildController:
                     orientation=wall_orient,
                 )
                 new_building.slot_id = spec.slot_id
+                t = terrain if terrain is not None else self.terrain
+                new_building.terrain = t
+                new_building.base_y_offset = size[1] * 0.5
                 entities.append(new_building)
                 self.cancel()
             return True

@@ -2,10 +2,10 @@ from pathlib import Path
 import pygame
 from pygame.locals import DOUBLEBUF, FULLSCREEN, OPENGL, RESIZABLE
 
+from kamere.camera import Camera
 from core.build_controller import BuildController
 from core.input_handler import InputHandler
 from core.map_editor import MapEditorSession
-from kamere.camera import Camera
 from renderer.context import init_context
 from renderer.scene_renderer import render_scene
 from ui.hud import RtsHud
@@ -17,6 +17,7 @@ from world.buildings import Building
 from world.collisions import resolve_collisions
 from world.map_io import load_map
 from world.spawner import create_initial_entities, spawn_entities_from_map
+from world.terrain import TerrainSystem
 
 GAME_CAPTION = "Moj 3D Engine - Sandbox"
 
@@ -39,23 +40,41 @@ def _apply_display_mode(fullscreen: bool, fallback_size: tuple[int, int] = (960,
 
 
 def _reset_singleplayer_world(selected_map=None):
-    """Kreira početne entitete i čistu borbenu/graditeljsku sesiju za Single Player."""
+    """Kreira početne entitete, projektile i teren za Single Player."""
     projectiles = []
+    terrain = TerrainSystem()
 
     if selected_map is None:
-        return create_initial_entities(), projectiles
+        entities = create_initial_entities()
+    else:
+        map_path = selected_map.get("path") if isinstance(selected_map, dict) else selected_map
+        p = Path(map_path) if map_path else None
+        if p and p.exists():
+            map_data = load_map(p)
+            terrain.from_map_terrain(map_data.get("terrain"))
+            entities = spawn_entities_from_map(map_data, terrain=terrain)
+        else:
+            entities = create_initial_entities()
 
-    map_path = selected_map.get("path") if isinstance(selected_map, dict) else selected_map
-    if not map_path:
-        return create_initial_entities(), projectiles
+    for ent in entities:
+        ent.terrain = terrain
+        if hasattr(terrain, "get_height_at_world"):
+            gy = float(terrain.get_height_at_world(float(ent.pos[0]), float(ent.pos[2])))
+            if not hasattr(ent, "base_y_offset") or ent.base_y_offset is None:
+                ent.base_y_offset = float(ent.pos[1])
+            target_y = gy + float(ent.base_y_offset)
+            if isinstance(ent.pos, list):
+                ent.pos[1] = target_y
+            elif isinstance(ent.pos, tuple):
+                ent.pos = (float(ent.pos[0]), target_y, float(ent.pos[2]))
 
-    p = Path(map_path)
-    if not p.exists():
-        return create_initial_entities(), projectiles
+    return entities, projectiles, terrain
 
-    map_data = load_map(p)
-    entities = spawn_entities_from_map(map_data)
-    return entities, projectiles
+
+def _bind_world_systems(terrain, builder, input_handler):
+    """Osigurava da gradnja i obrada klikova koriste aktuelni TerrainSystem."""
+    builder.terrain = terrain
+    input_handler.terrain = terrain
 
 
 def _consume_header_menu_click(top_header):
@@ -85,10 +104,11 @@ def main():
     editor_ui = MapEditorUI()
 
     current_map = None
-    entities, projectiles = _reset_singleplayer_world(current_map)
+    entities, projectiles, terrain = _reset_singleplayer_world(current_map)
     hud = RtsHud()
-    builder = BuildController()
-    input_handler = InputHandler(camera, builder, hud)
+    builder = BuildController(terrain=terrain)
+    input_handler = InputHandler(camera, builder, hud, terrain=terrain)
+    _bind_world_systems(terrain, builder, input_handler)
 
     mode = "menu"  # "menu" | "playing" | "editor"
     clock = pygame.time.Clock()
@@ -98,6 +118,8 @@ def main():
         nonlocal is_fullscreen, width, height
         is_fullscreen = not is_fullscreen
         width, height = _apply_display_mode(is_fullscreen, windowed_size)
+
+    terrain_painting_btn: int | None = None  # 1 = LMB paint, 3 = RMB erase water
 
     while running:
         dt = min(clock.tick(60) / 1000.0, 0.1)
@@ -130,7 +152,8 @@ def main():
                         break
                     elif action == "start_singleplayer":
                         current_map = result.get("map")
-                        entities, projectiles = _reset_singleplayer_world(current_map)
+                        entities, projectiles, terrain = _reset_singleplayer_world(current_map)
+                        _bind_world_systems(terrain, builder, input_handler)
                         builder.pending_build_type = None
                         pause_menu.close()
                         pygame.display.set_caption(GAME_CAPTION)
@@ -158,6 +181,9 @@ def main():
             pending_delete_at_cursor = False
 
             for event in pygame.event.get():
+                if event.type == pygame.MOUSEBUTTONUP and event.button in (1, 3):
+                    if terrain_painting_btn == event.button:
+                        terrain_painting_btn = None
                 if event.type == pygame.QUIT:
                     running = False
                     break
@@ -180,7 +206,8 @@ def main():
                 elif ui_action == "play_test":
                     saved = editor.save_to_file()
                     current_map = str(saved)
-                    entities, projectiles = _reset_singleplayer_world(current_map)
+                    entities, projectiles, terrain = _reset_singleplayer_world(current_map)
+                    _bind_world_systems(terrain, builder, input_handler)
                     builder.pending_build_type = None
                     pause_menu.close()
                     editor_ui.reset_overlays()
@@ -246,7 +273,8 @@ def main():
                     elif event.key == pygame.K_F9:
                         saved = editor.save_to_file()
                         current_map = str(saved)
-                        entities, projectiles = _reset_singleplayer_world(current_map)
+                        entities, projectiles, terrain = _reset_singleplayer_world(current_map)
+                        _bind_world_systems(terrain, builder, input_handler)
                         builder.pending_build_type = None
                         pause_menu.close()
                         editor_ui.reset_overlays()
@@ -259,6 +287,8 @@ def main():
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
                     if editor_ui.is_point_over_ui(event.pos):
                         continue
+                    if editor_ui.active_tab == "terrain":
+                        terrain_painting_btn = event.button
                     pending_editor_clicks.append((event.pos[0], event.pos[1], event.button))
 
             if not running or mode != "editor":
@@ -270,16 +300,33 @@ def main():
 
             mx, my = pygame.mouse.get_pos()
             editor_preview = None
+            terrain_brush_preview = None
             over_ui = editor_ui.is_point_over_ui((mx, my)) or editor_ui.confirm_exit_unsaved
-            if not over_ui:
+            if over_ui:
+                terrain_painting_btn = None
+            else:
                 camera.apply_view(width, height)
                 hit = editor.screen_to_ground_xz(mx, my, height)
-                if hit is not None and hasattr(editor, "build_ghost_preview"):
-                    editor_preview = editor.build_ghost_preview(
-                        hit[0],
-                        hit[1],
-                        erase_mode=editor_ui.erase_mode,
-                    )
+                if hit is not None:
+                    if editor_ui.active_tab == "terrain" and hasattr(editor, "build_terrain_brush_preview"):
+                        terrain_brush_preview = editor.build_terrain_brush_preview(hit[0], hit[1])
+                        if terrain_painting_btn == 1:
+                            editor.paint_terrain_at(hit[0], hit[1])
+                        elif terrain_painting_btn == 3:
+                            if editor.terrain.apply_brush(
+                                hit[0],
+                                hit[1],
+                                mode="erase_water",
+                                radius_tiles=editor.terrain_brush_radius,
+                            ):
+                                editor._sync_entities_to_terrain()
+                                editor.is_dirty = True
+                    elif hasattr(editor, "build_ghost_preview"):
+                        editor_preview = editor.build_ghost_preview(
+                            hit[0],
+                            hit[1],
+                            erase_mode=editor_ui.erase_mode,
+                        )
 
             if pending_delete_at_cursor and not over_ui:
                 camera.apply_view(width, height)
@@ -292,13 +339,26 @@ def main():
                 for cx, cy, btn in pending_editor_clicks:
                     hit = editor.screen_to_ground_xz(cx, cy, height)
                     if hit is not None:
-                        if btn == 1:
-                            if editor_ui.erase_mode:
+                        if editor_ui.active_tab == "terrain":
+                            if btn == 1:
+                                editor.paint_terrain_at(hit[0], hit[1])
+                            elif btn == 3:
+                                if editor.terrain.apply_brush(
+                                    hit[0],
+                                    hit[1],
+                                    mode="erase_water",
+                                    radius_tiles=editor.terrain_brush_radius,
+                                ):
+                                    editor._sync_entities_to_terrain()
+                                    editor.is_dirty = True
+                        else:
+                            if btn == 1:
+                                if editor_ui.erase_mode:
+                                    editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
+                                else:
+                                    editor.place_entity_at(hit[0], hit[1])
+                            elif btn == 3:
                                 editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
-                            else:
-                                editor.place_entity_at(hit[0], hit[1])
-                        elif btn == 3:
-                            editor.remove_nearest_entity(hit[0], hit[1], max_radius=2.0)
 
             render_scene(
                 camera,
@@ -307,6 +367,8 @@ def main():
                 height,
                 projectiles=[],
                 build_preview=editor_preview,
+                terrain=editor.terrain,
+                terrain_brush_preview=terrain_brush_preview,
             )
 
             editor_ui.render(width, height, editor)
@@ -336,7 +398,8 @@ def main():
 
                 outcome = pause_menu.handle_event(event)
                 if outcome == "restart_game":
-                    entities, projectiles = _reset_singleplayer_world(current_map)
+                    entities, projectiles, terrain = _reset_singleplayer_world(current_map)
+                    _bind_world_systems(terrain, builder, input_handler)
                     builder.pending_build_type = None
                     break
                 elif outcome == "back_to_start_menu":
@@ -350,7 +413,7 @@ def main():
             if not running or mode != "playing":
                 continue
 
-            render_scene(camera, entities, width, height, projectiles=projectiles)
+            render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
             selected_entity = next((e for e in entities if e.selected), None)
             hud.draw(width, height, selected_entity, pending_build_type=builder.pending_build_type)
             top_header.render(width, height)
@@ -360,7 +423,7 @@ def main():
 
         if _consume_header_menu_click(top_header):
             pause_menu.open()
-            render_scene(camera, entities, width, height, projectiles=projectiles)
+            render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
             selected_entity = next((e for e in entities if e.selected), None)
             hud.draw(width, height, selected_entity, pending_build_type=builder.pending_build_type)
             top_header.render(width, height)
@@ -398,13 +461,22 @@ def main():
 
         entities[:] = [e for e in entities if not getattr(e, "is_finished", False)]
 
-        render_scene(camera, entities, width, height, projectiles=projectiles)
+        render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
 
         selected_entity = next((e for e in entities if e.selected), None)
         mx, my = pygame.mouse.get_pos()
-        builder.draw_preview(mx, my, width, height, hud, entities=entities, selected_entity=selected_entity)
+        builder.draw_preview(
+            mx,
+            my,
+            width,
+            height,
+            hud,
+            entities=entities,
+            selected_entity=selected_entity,
+            terrain=terrain,
+        )
 
-        input_handler.process_world_clicks(entities, height)
+        input_handler.process_world_clicks(entities, height, terrain=terrain)
 
         selected_entity = next((e for e in entities if e.selected), None)
         hud.draw(width, height, selected_entity, pending_build_type=builder.pending_build_type)
@@ -412,6 +484,8 @@ def main():
 
         pygame.display.flip()
 
+    terrain.dispose()
+    editor.terrain.dispose()
     editor_ui.dispose()
     pause_menu.dispose()
     top_header.dispose()

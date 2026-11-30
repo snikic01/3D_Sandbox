@@ -302,3 +302,142 @@ def entities_to_map_records(entities) -> list[dict]:
             )
 
     return records
+
+def _ground_y(terrain, x: float, z: float) -> float:
+    if terrain is not None and hasattr(terrain, "get_height_at_world"):
+        return float(terrain.get_height_at_world(x, z))
+    return 0.0
+
+
+def spawn_entities_from_map(map_data: dict, terrain=None):
+    """Kreira entitete iz učitanog .rtsmap rečnika; vraća početne ako nema zapisa."""
+    raw_entities = (map_data or {}).get("entities") or []
+    if not raw_entities:
+        return create_initial_entities()
+
+    spawned = []
+    hero_count = 0
+    creep_count = 0
+    building_count = 0
+
+    for item in raw_entities:
+        if not isinstance(item, dict):
+            continue
+
+        kind = str(item.get("kind", "")).lower()
+        ent_type = str(item.get("type", "")).lower()
+        x = float(item.get("x", 0.0))
+        z = float(item.get("z", 0.0))
+        gy = _ground_y(terrain, x, z)
+        spec = _resolve_slot_spec(item)
+        team_val = item.get("team", spec.default_team)
+        try:
+            team = int(team_val)
+        except (TypeError, ValueError):
+            team = spec.default_team
+
+        raw_color = item.get("color")
+        if isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3:
+            color = (float(raw_color[0]), float(raw_color[1]), float(raw_color[2]))
+        else:
+            color = spec.color_rgb
+
+        if kind == "building" or ent_type in DEFAULT_BUILDING_SIZES:
+            building_count += 1
+            b_type = ent_type if ent_type in DEFAULT_BUILDING_SIZES else "farm"
+            default_size = DEFAULT_BUILDING_SIZES[b_type]
+            raw_size = item.get("size")
+            if isinstance(raw_size, (list, tuple)) and len(raw_size) == 3:
+                size = (float(raw_size[0]), float(raw_size[1]), float(raw_size[2]))
+            else:
+                size = default_size
+
+            base_y = float(item.get("y", DEFAULT_ENTITY_Y.get(b_type, size[1] / 2.0)))
+            y = gy + base_y
+            orientation = str(item.get("orientation", "horizontal")).lower()
+            is_gate = bool(item.get("is_gate", False))
+            is_open = bool(item.get("is_open", False)) if is_gate else False
+
+            if b_type == "wall":
+                default_name = "Kapija" if is_gate else "Zid"
+            elif b_type == "farm":
+                default_name = "Farma"
+            else:
+                default_name = "Turret"
+
+            name = str(item.get("name") or f"{default_name} {building_count}")
+            b = Building(
+                name=name,
+                building_type=b_type,
+                pos=(x, y, z),
+                size=size,
+                color=color,
+                team=team,
+                orientation=orientation,
+                is_gate=is_gate,
+                is_open=is_open,
+            )
+            b.slot_id = spec.slot_id
+            b.terrain = terrain
+            b.base_y_offset = base_y
+            spawned.append(b)
+
+        elif ent_type == "hero" or (kind == "unit" and ent_type == "hero"):
+            hero_count += 1
+            base_y = float(item.get("y", DEFAULT_ENTITY_Y["hero"]))
+            y = gy + base_y
+            name = str(item.get("name") or f"Heroj {hero_count}")
+            h = Hero(name=name, pos=(x, y, z))
+            h.team = team
+            h.slot_id = spec.slot_id
+            h.terrain = terrain
+            h.base_y_offset = base_y
+            if hasattr(h, "color"):
+                h.color = color
+            spawned.append(h)
+
+        elif kind == "unit" or ent_type == "creep":
+            creep_count += 1
+            base_y = float(item.get("y", DEFAULT_ENTITY_Y["creep"]))
+            y = gy + base_y
+            name = str(item.get("name") or f"Creep {creep_count}")
+            c = Creep(name=name, pos=(x, y, z))
+            c.team = team
+            c.slot_id = spec.slot_id
+            c.terrain = terrain
+            c.base_y_offset = base_y
+            if hasattr(c, "color"):
+                c.color = color
+            spawned.append(c)
+
+        elif kind == "doodad":
+            doodad_id = str(item.get("doodad_id") or ent_type or "tree_oak")
+            d_spec = get_doodad_spec(doodad_id)
+            raw_size = item.get("size")
+            if isinstance(raw_size, (list, tuple)) and len(raw_size) == 3:
+                size = (float(raw_size[0]), float(raw_size[1]), float(raw_size[2]))
+            else:
+                size = d_spec.size
+
+            d_color = color if "color" in item and isinstance(raw_color, (list, tuple)) and len(raw_color) >= 3 else d_spec.color
+            name = str(item.get("name") or d_spec.label)
+            yaw = float(item.get("yaw", 0.0))
+
+            d = create_doodad_entity(
+                doodad_id=doodad_id,
+                x=x,
+                z=z,
+                name=name,
+                yaw=yaw,
+                size=size,
+                color=d_color,
+            )
+            base_y = float(item["y"]) if ("y" in item and item["y"] is not None) else float(d.pos[1])
+            d.pos[1] = gy + base_y
+            d.slot_id = spec.slot_id
+            d.team = team
+            d.terrain = terrain
+            d.base_y_offset = base_y
+            spawned.append(d)
+
+    return spawned if spawned else create_initial_entities()

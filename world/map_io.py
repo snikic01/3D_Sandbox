@@ -24,6 +24,9 @@ def default_map_data(name: str = "New Map", author: str = "player") -> dict[str,
             "depth": 64,
             "tile_size": 2.0,
             "default_ground": "grass",
+            "water_level": 0.04,
+            "ground_types": [],
+            "water": [],
             "elevation": [],
         },
         "entities": [],
@@ -55,6 +58,37 @@ def validate_and_normalize_map(raw: Any) -> dict[str, Any]:
     data["terrain"]["depth"] = depth
     data["terrain"]["tile_size"] = tile_size
     data["terrain"]["default_ground"] = str(raw_terrain.get("default_ground", "grass"))
+
+    total_tiles = width * depth
+    data["terrain"]["water_level"] = float(raw_terrain.get("water_level", 0.04))
+
+    total_vertices = (width + 1) * (depth + 1)
+    raw_heights = raw_terrain.get("heights")
+    if isinstance(raw_heights, list):
+        norm_heights = [float(h) for h in raw_heights[:total_vertices]]
+        if len(norm_heights) < total_vertices:
+            norm_heights.extend([0.0] * (total_vertices - len(norm_heights)))
+        data["terrain"]["heights"] = norm_heights
+    else:
+        data["terrain"]["heights"] = [0.0] * total_vertices
+
+    raw_grounds = raw_terrain.get("ground_types")
+    if isinstance(raw_grounds, list):
+        norm_grounds = [str(g) for g in raw_grounds[:total_tiles]]
+        if len(norm_grounds) < total_tiles:
+            norm_grounds.extend([data["terrain"]["default_ground"]] * (total_tiles - len(norm_grounds)))
+        data["terrain"]["ground_types"] = norm_grounds
+    else:
+        data["terrain"]["ground_types"] = [data["terrain"]["default_ground"]] * total_tiles
+
+    raw_water = raw_terrain.get("water")
+    if isinstance(raw_water, list):
+        norm_water = [1 if int(bool(w)) else 0 for w in raw_water[:total_tiles]]
+        if len(norm_water) < total_tiles:
+            norm_water.extend([0] * (total_tiles - len(norm_water)))
+        data["terrain"]["water"] = norm_water
+    else:
+        data["terrain"]["water"] = [0] * total_tiles
 
     elevation = raw_terrain.get("elevation", [])
     if elevation is not None and not isinstance(elevation, list):

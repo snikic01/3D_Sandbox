@@ -4,10 +4,51 @@ from OpenGL.GL import GL_MODELVIEW_MATRIX, GL_PROJECTION_MATRIX, GL_VIEWPORT, gl
 from OpenGL.GLU import gluUnProject
 
 
-def screen_to_ground_xz(mx, my, height):
+def _intersect_terrain_ray(ray_origin, ray_dir, terrain, max_dist=120.0, step_size=0.35):
+    """Pronalazi najbliži presek zrake sa površinom terena (y = terrain.get_height_at_world(x, z))."""
+    get_h = terrain.get_height_at_world
+    prev_t = 0.0
+    prev_diff = float(ray_origin[1]) - float(get_h(float(ray_origin[0]), float(ray_origin[2])))
+
+    # Ako zraka već kreće ispod terena
+    if prev_diff <= 0.0:
+        return float(ray_origin[0]), float(ray_origin[2])
+
+    t = step_size
+    while t <= max_dist:
+        px = float(ray_origin[0] + t * ray_dir[0])
+        py = float(ray_origin[1] + t * ray_dir[1])
+        pz = float(ray_origin[2] + t * ray_dir[2])
+        diff = py - float(get_h(px, pz))
+
+        if diff <= 0.0:
+            # Fino sužavanje intervala [prev_t, t] bisekcijom
+            lo, hi = prev_t, t
+            for _ in range(10):
+                mid = 0.5 * (lo + hi)
+                mx_p = float(ray_origin[0] + mid * ray_dir[0])
+                my_p = float(ray_origin[1] + mid * ray_dir[1])
+                mz_p = float(ray_origin[2] + mid * ray_dir[2])
+                if (my_p - float(get_h(mx_p, mz_p))) <= 0.0:
+                    hi = mid
+                else:
+                    lo = mid
+
+            hit_t = 0.5 * (lo + hi)
+            hit_x = float(ray_origin[0] + hit_t * ray_dir[0])
+            hit_z = float(ray_origin[2] + hit_t * ray_dir[2])
+            return hit_x, hit_z
+
+        prev_t = t
+        t += step_size
+
+    return None
+
+
+def screen_to_ground_xz(mx, my, height, terrain=None):
     """
-    Pretvara piksel koordinate miša (mx, my) u 3D tačku (x, z)
-    na ravni podloge y = 0. Vraća (x, z) ili None ako zraka ne pogađa ravan.
+    Pretvara piksel koordinate miša (mx, my) u 3D tačku (x, z) na površini terena
+    (ako je prosleđen `terrain` sa `get_height_at_world`), inače na ravni y = 0.
     """
     viewport = glGetIntegerv(GL_VIEWPORT)
     modelview = glGetDoublev(GL_MODELVIEW_MATRIX)
@@ -21,13 +62,21 @@ def screen_to_ground_xz(mx, my, height):
 
     ray_origin = np.array(near_pt, dtype=np.float64)
     ray_end = np.array(far_pt, dtype=np.float64)
-    ray_dir = ray_end - ray_origin
+    ray_vec = ray_end - ray_origin
+    ray_len = float(np.linalg.norm(ray_vec))
+    if ray_len < 1e-8:
+        return None
+    ray_dir = ray_vec / ray_len
 
-    # Ako je zraka gotovo paralelna sa ravni y = 0, nema stabilnog preseka
+    if terrain is not None and hasattr(terrain, "get_height_at_world"):
+        hit = _intersect_terrain_ray(ray_origin, ray_dir, terrain)
+        if hit is not None:
+            return hit
+
+    # Fallback na ravan y = 0
     if abs(ray_dir[1]) < 1e-6:
         return None
 
-    # Presek zrake: ray_origin.y + t * ray_dir.y = 0  =>  t = -ray_origin.y / ray_dir.y
     t = -ray_origin[1] / ray_dir[1]
     if t < 0.0:
         return None

@@ -25,6 +25,9 @@ class Entity(StatsMixin):
         self.name = name
         self.kind = kind
         self.pos = np.array(pos, dtype=np.float32)
+        self.terrain = None
+        self.max_step_height = 0.6
+        self.base_y_offset = float(self.pos[1])
         self.size = np.array(size, dtype=np.float32)
         self.color = color
         self.move_speed = float(move_speed)
@@ -114,13 +117,17 @@ class Entity(StatsMixin):
             end_x, end_z = self.path[-1]
             self.manual_target_pos = np.array([end_x, float(self.pos[1]), end_z], dtype=np.float32)
 
-    def set_move_target(self, x, z, all_entities=None):
-        """Postavlja ciljnu (x, z) tačku i računa A* putanju oko prepreka ako su prosleđeni entiteti."""
+    def set_move_target(self, x, z, all_entities=None, terrain=None, max_step_height=None):
+        """Postavlja ciljnu (x, z) tačku i računa A* putanju oko prepreka i naglih visina."""
         if not self.is_alive or self.is_dying or self.move_speed <= 0.0:
             return
 
+        t = terrain if terrain is not None else self.terrain
+        step_limit = self.max_step_height if max_step_height is None else float(max_step_height)
+
         goal_x, goal_z = float(x), float(z)
-        goal = np.array([goal_x, float(self.pos[1]), goal_z], dtype=np.float32)
+        goal_y = float(t.get_height_at_world(goal_x, goal_z)) + self.base_y_offset if (t is not None and hasattr(t, "get_height_at_world")) else float(self.pos[1])
+        goal = np.array([goal_x, goal_y, goal_z], dtype=np.float32)
         self.manual_target_pos = goal.copy()
         self._stuck_timer = 0.0
         self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
@@ -128,58 +135,75 @@ class Entity(StatsMixin):
         if all_entities:
             from world.pathfinding import GridPathfinder
 
-            pf = GridPathfinder(cell_size=0.5)
+            pf = GridPathfinder(cell_size=0.5, terrain=t, max_step_height=step_limit)
             waypoints = pf.find_path(
                 (float(self.pos[0]), float(self.pos[2])),
                 (goal_x, goal_z),
                 entities=all_entities,
                 mover=self,
+                terrain=t,
+                max_step_height=step_limit,
             )
             self.set_path(waypoints, manual=True)
         else:
             self.path = []
             self.target_pos = goal
 
-    def update(self, dt, all_entities=None):
+    def update(self, dt, all_entities=None, terrain=None):
         """Ažurira nestajanje ako je objekat mrtav, inače pomjera entitet ka trenutnom waypoint-u/cilju."""
+        t = terrain if terrain is not None else self.terrain
+
         if not self.is_alive:
             self.start_dying()
             self.update_dying(dt)
             return
 
+        if t is not None and hasattr(t, "get_height_at_world"):
+            self.pos[1] = float(t.get_height_at_world(float(self.pos[0]), float(self.pos[2]))) + self.base_y_offset
+
         if self.path:
             wx, wz = self.path[0]
-            self.target_pos = np.array([wx, float(self.pos[1]), wz], dtype=np.float32)
+            wy = float(t.get_height_at_world(wx, wz)) + self.base_y_offset if (t is not None and hasattr(t, "get_height_at_world")) else float(self.pos[1])
+            self.target_pos = np.array([wx, wy, wz], dtype=np.float32)
 
         if self.target_pos is None or self.move_speed <= 0.0:
             self._stuck_timer = 0.0
             return
 
-        # Računanje vektora i rastojanja do trenutnog waypoint-a ili cilja u XZ ravni
         dx = float(self.target_pos[0] - self.pos[0])
         dz = float(self.target_pos[2] - self.pos[2])
         dist = math.hypot(dx, dz)
         step = self.move_speed * dt
 
         if dist <= step or dist < 1e-4:
-            self.pos[0] = self.target_pos[0]
-            self.pos[2] = self.target_pos[2]
+            cand_x, cand_z = float(self.target_pos[0]), float(self.target_pos[2])
+            if t is not None and hasattr(t, "get_height_at_world"):
+                cur_h = float(t.get_height_at_world(float(self.pos[0]), float(self.pos[2])))
+                nxt_h = float(t.get_height_at_world(cand_x, cand_z))
+                if abs(nxt_h - cur_h) > self.max_step_height:
+                    self.path = []
+                    self.target_pos = None
+                    self.manual_target_pos = None
+                    return
+                self.pos[1] = nxt_h + self.base_y_offset
+
+            self.pos[0] = cand_x
+            self.pos[2] = cand_z
             self._stuck_timer = 0.0
             self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
 
-            # Ako ima još waypoint tačaka na putanji, pređi odmah na sljedeću
             if self.path:
                 self.path.pop(0)
                 if self.path:
                     nx, nz = self.path[0]
-                    self.target_pos = np.array([nx, float(self.pos[1]), nz], dtype=np.float32)
+                    ny = float(t.get_height_at_world(nx, nz)) + self.base_y_offset if (t is not None and hasattr(t, "get_height_at_world")) else float(self.pos[1])
+                    self.target_pos = np.array([nx, ny, nz], dtype=np.float32)
                     return
 
             self.target_pos = None
             self.manual_target_pos = None
             return
 
-        # Ako se jedinica zaglavila uz ivicu i ima još tačaka na putanji, pređi na sljedeći waypoint
         moved_since_check = math.hypot(
             float(self.pos[0]) - self._last_stuck_pos[0],
             float(self.pos[2]) - self._last_stuck_pos[1],
@@ -194,13 +218,33 @@ class Entity(StatsMixin):
                 self._last_stuck_pos = (float(self.pos[0]), float(self.pos[2]))
                 self.path.pop(0)
                 nx, nz = self.path[0]
-                self.target_pos = np.array([nx, float(self.pos[1]), nz], dtype=np.float32)
+                ny = float(t.get_height_at_world(nx, nz)) + self.base_y_offset if (t is not None and hasattr(t, "get_height_at_world")) else float(self.pos[1])
+                self.target_pos = np.array([nx, ny, nz], dtype=np.float32)
                 return
 
         dir_x, dir_z = self._compute_steering_direction(dx, dz, dist, all_entities)
-        self.pos[0] += dir_x * step
-        self.pos[2] += dir_z * step
+        next_x = float(self.pos[0]) + dir_x * step
+        next_z = float(self.pos[2]) + dir_z * step
 
+        if t is not None and hasattr(t, "get_height_at_world"):
+            cur_h = float(t.get_height_at_world(float(self.pos[0]), float(self.pos[2])))
+            nxt_h = float(t.get_height_at_world(next_x, next_z))
+            if abs(nxt_h - cur_h) > self.max_step_height:
+                if len(self.path) > 1:
+                    self.path.pop(0)
+                    nx, nz = self.path[0]
+                    ny = float(t.get_height_at_world(nx, nz)) + self.base_y_offset
+                    self.target_pos = np.array([nx, ny, nz], dtype=np.float32)
+                else:
+                    self.path = []
+                    self.target_pos = None
+                    self.manual_target_pos = None
+                return
+            self.pos[1] = nxt_h + self.base_y_offset
+
+        self.pos[0] = next_x
+        self.pos[2] = next_z
+    
     def _compute_steering_direction(self, dx: float, dz: float, dist_to_goal: float, all_entities):
         """Vraća normalizovani (dir_x, dir_z) ka cilju uz blagu lokalnu korekciju oko prepreka."""
         goal_x = dx / dist_to_goal

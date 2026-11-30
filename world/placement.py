@@ -1,5 +1,44 @@
-def has_build_obstruction(pos, size, entities, ignore_entities=None, padding=0.05):
-    """Vraća True ako hitbox na (pos, size) udara u neki postojeći entitet."""
+def is_terrain_flat_for_build(pos, size, terrain, max_height_diff: float = 0.20, sample_inset: float = 0.1) -> bool:
+    """
+    Vraća True ako je teren ispod osnove zgrade (size[0] x size[2]) dovoljno ravan.
+    Ako teren nije prosleđen ili nema get_height_at_world, vraća True.
+    """
+    if terrain is None or not hasattr(terrain, "get_height_at_world"):
+        return True
+
+    px, pz = float(pos[0]), float(pos[2])
+    hx = max(0.0, float(size[0]) * 0.5 - float(sample_inset))
+    hz = max(0.0, float(size[2]) * 0.5 - float(sample_inset))
+
+    sample_points = [
+        (px, pz),
+        (px - hx, pz - hz),
+        (px + hx, pz - hz),
+        (px - hx, pz + hz),
+        (px + hx, pz + hz),
+        (px, pz - hz),
+        (px, pz + hz),
+        (px - hx, pz),
+        (px + hx, pz),
+    ]
+
+    heights = [float(terrain.get_height_at_world(x, z)) for x, z in sample_points]
+    return (max(heights) - min(heights)) <= float(max_height_diff)
+
+
+def has_build_obstruction(
+    pos,
+    size,
+    entities,
+    ignore_entities=None,
+    padding=0.05,
+    terrain=None,
+    max_height_diff: float = 0.20,
+):
+    """Vraća True ako hitbox udara u postojeći entitet ili ako je teren ispod zgrade neravan."""
+    if not is_terrain_flat_for_build(pos, size, terrain, max_height_diff=max_height_diff):
+        return True
+
     ignored = set(ignore_entities or ())
     px, py, pz = float(pos[0]), float(pos[1]), float(pos[2])
     sx = float(size[0]) + padding

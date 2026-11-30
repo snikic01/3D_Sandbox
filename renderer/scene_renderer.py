@@ -107,11 +107,23 @@ def _draw_build_preview(preview, entities):
     _draw_entity_shape(ghost, alpha=alpha, tint=tint, tint_strength=tint_strength)
 
 
-def render_scene(camera, entities, width, height, projectiles=None, build_preview=None):
-    """Čisti ekran, primjenjuje kameru i iscrtava mrežu, entitete, prstenove i metke."""
+def render_scene(
+    camera,
+    entities,
+    width,
+    height,
+    projectiles=None,
+    build_preview=None,
+    terrain=None,
+    terrain_brush_preview=None,
+):
+    """Čisti ekran, primjenjuje kameru i iscrtava teren/mrežu, entitete, prstenove i metke."""
     clear_frame()
     camera.apply_view(width, height)
-    draw_grid(size=20, step=1.0)
+    if terrain is not None:
+        terrain.render()
+    else:
+        draw_grid(size=20, step=1.0)
 
     for entity in entities:
         if not getattr(entity, "visible", True):
@@ -148,3 +160,12 @@ def render_scene(camera, entities, width, height, projectiles=None, build_previe
 
     _draw_projectiles(projectiles)
     _draw_build_preview(build_preview, entities)
+
+    if terrain is not None and terrain_brush_preview:
+        terrain.draw_brush_preview(
+            world_x=terrain_brush_preview.get("x", 0.0),
+            world_z=terrain_brush_preview.get("z", 0.0),
+            radius_tiles=terrain_brush_preview.get("radius_tiles", 1),
+            mode=terrain_brush_preview.get("mode", "paint_ground"),
+            ground_type=terrain_brush_preview.get("ground_type", "grass"),
+        )

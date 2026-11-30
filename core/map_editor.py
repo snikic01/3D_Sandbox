@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from OpenGL.GL import GL_MODELVIEW_MATRIX, GL_PROJECTION_MATRIX, GL_VIEWPORT, glGetDoublev, glGetIntegerv
-from OpenGL.GLU import gluUnProject
-
+from core.picking import screen_to_ground_xz as _pick_ground_xz
 from world.buildings import Building, _default_wall_size
 from world.doodads import DEFAULT_DOODAD_ID, DOODAD_IDS, create_doodad_entity, get_doodad_spec
 from world.factions import SLOT_IDS, get_slot_spec
@@ -16,6 +14,7 @@ from world.spawner import (
     entities_to_map_records,
     spawn_entities_from_map,
 )
+from world.terrain import TerrainSystem
 from world.units import Creep, Hero, create_gate
 
 EDITOR_TOOLS = ("farm", "turret", "wall", "gate", "creep", "hero")
@@ -38,6 +37,11 @@ class MapEditorSession:
         self.status_message: str = ""
         self.is_dirty: bool = False
         self._counters = {"farm": 0, "turret": 0, "wall": 0, "gate": 0, "creep": 0, "hero": 0}
+        self.terrain = TerrainSystem()
+        self.terrain.from_map_terrain(self.map_data.get("terrain"))
+        self.terrain_brush_mode: str = "paint_ground"
+        self.terrain_ground_type: str = "grass"
+        self.terrain_brush_radius: int = 1
 
     def _sync_slot_state(self):
         spec = get_slot_spec(self.slot_id)
@@ -69,11 +73,37 @@ class MapEditorSession:
         self.status_message = f"Orijentacija zida/kapije: {self.wall_orientation}"
         return self.wall_orientation
 
+    def _entity_base_y(self, ent) -> float:
+        if hasattr(ent, "base_y_offset") and ent.base_y_offset is not None:
+            return float(ent.base_y_offset)
+        size = getattr(ent, "size", None)
+        if isinstance(size, (list, tuple)) and len(size) >= 2:
+            return float(size[1]) * 0.5
+        return 0.5
+
+    def _sync_entities_to_terrain(self):
+        """Usklađuje visinu postojećih entiteta/zgrada sa trenutnim terenom da ih uzvišenja ne zatrpaju."""
+        if not hasattr(self, "terrain") or self.terrain is None or not hasattr(self.terrain, "get_height_at_world"):
+            return
+        for ent in self.entities:
+            pos = getattr(ent, "pos", None)
+            if pos is None or len(pos) < 3:
+                continue
+            x, z = float(pos[0]), float(pos[2])
+            gy = float(self.terrain.get_height_at_world(x, z))
+            target_y = gy + self._entity_base_y(ent)
+            if isinstance(ent.pos, list):
+                ent.pos[1] = target_y
+            elif isinstance(ent.pos, tuple):
+                ent.pos = (float(ent.pos[0]), target_y, float(ent.pos[2]))
+
     def new_map(self, name: str = "Custom Map", filename: str = "custom_map.rtsmap"):
         """Resetuje editor na novu mapu sa podrazumevanim entitetima."""
         self.map_data = default_map_data(name=name, author="editor")
+        self.terrain.from_map_terrain(self.map_data.get("terrain"))
         self.map_path = self.maps_dir / filename
-        self.entities = spawn_entities_from_map(self.map_data)
+        self.entities = spawn_entities_from_map(self.map_data, terrain=self.terrain)
+        self._sync_entities_to_terrain()
         self._recount_names()
         self.is_dirty = False
         self.status_message = f"Nova mapa: {name}"
@@ -82,8 +112,10 @@ class MapEditorSession:
         """Učitava postojeći .rtsmap fajl u editor."""
         p = Path(path)
         self.map_data = load_map(p)
+        self.terrain.from_map_terrain(self.map_data.get("terrain"))
         self.map_path = p
-        self.entities = spawn_entities_from_map(self.map_data)
+        self.entities = spawn_entities_from_map(self.map_data, terrain=self.terrain)
+        self._sync_entities_to_terrain()
         self._recount_names()
         self.is_dirty = False
         self.status_message = f"Učitano: {p.name}"
@@ -122,7 +154,9 @@ class MapEditorSession:
     def _build_entity_instance(self, tool_name: str, x: float, z: float, num: int = 0, preview: bool = False):
         self._sync_slot_state()
         spec = get_slot_spec(self.slot_id)
-        y = DEFAULT_ENTITY_Y.get(tool_name, 0.5)
+        ground_y = self.terrain.get_height_at_world(x, z) if hasattr(self, "terrain") and self.terrain else 0.0
+        base_y = DEFAULT_ENTITY_Y.get(tool_name, 0.5)
+        y = ground_y + base_y
         label_num = num if num > 0 else ""
 
         if tool_name == "farm":
@@ -135,6 +169,7 @@ class MapEditorSession:
                 color=spec.color_rgb,
                 team=spec.default_team,
             )
+            ent.base_y_offset = base_y
         elif tool_name == "turret":
             size = DEFAULT_BUILDING_SIZES["turret"]
             ent = Building(
@@ -145,9 +180,11 @@ class MapEditorSession:
                 color=spec.color_rgb,
                 team=spec.default_team,
             )
+            ent.base_y_offset = base_y
         elif tool_name == "wall":
             size = _default_wall_size(self.wall_orientation)
-            wall_y = size[1] * 0.5
+            wall_base_y = size[1] * 0.5
+            wall_y = ground_y + wall_base_y
             ent = Building(
                 name=f"Zid {label_num}".strip(),
                 building_type="wall",
@@ -159,9 +196,11 @@ class MapEditorSession:
                 is_gate=False,
                 is_open=False,
             )
+            ent.base_y_offset = wall_base_y
         elif tool_name == "gate":
             size = _default_wall_size(self.wall_orientation)
-            gate_y = size[1] * 0.5
+            gate_base_y = size[1] * 0.5
+            gate_y = ground_y + gate_base_y
             ent = create_gate(
                 name=f"Kapija {label_num}".strip(),
                 pos=(x, gate_y, z),
@@ -170,9 +209,11 @@ class MapEditorSession:
                 color=(0.29, 0.30, 0.33),
                 is_open=False,
             )
+            ent.base_y_offset = gate_base_y
         elif tool_name == "hero":
             ent = Hero(name=f"Heroj {label_num}".strip(), pos=(x, y, z))
             ent.team = spec.default_team
+            ent.base_y_offset = base_y
             if hasattr(ent, "color"):
                 ent.color = spec.color_rgb
         elif tool_name == "doodad":
@@ -183,6 +224,11 @@ class MapEditorSession:
                 z=z,
                 name=f"{d_spec.label} {label_num}".strip(),
             )
+            pos = getattr(ent, "pos", None)
+            local_y = float(pos[1]) if isinstance(pos, (list, tuple)) and len(pos) >= 3 else 0.0
+            ent.base_y_offset = local_y
+            if isinstance(pos, (list, tuple)) and len(pos) >= 3:
+                ent.pos = (float(pos[0]), local_y + ground_y, float(pos[2]))
             ent.slot_id = "neutral_passive"
             ent.team = -1
             if preview:
@@ -191,6 +237,7 @@ class MapEditorSession:
         else:  # "creep"
             ent = Creep(name=f"Creep {label_num}".strip(), pos=(x, y, z))
             ent.team = spec.default_team
+            ent.base_y_offset = base_y
             if hasattr(ent, "color"):
                 ent.color = spec.color_rgb
 
@@ -253,8 +300,11 @@ class MapEditorSession:
         return None
 
     def save_to_file(self, path: str | Path | None = None) -> Path:
-        """Pakuje trenutne entitete iz editora i čuva mapu u .rtsmap fajl."""
+        """Pakuje trenutne entitete i teren iz editora i čuva mapu u .rtsmap fajl."""
         target = Path(path) if path is not None else self.map_path
+        if "terrain" not in self.map_data or not isinstance(self.map_data["terrain"], dict):
+            self.map_data["terrain"] = {}
+        self.map_data["terrain"].update(self.terrain.to_map_terrain_fields())
         self.map_data["entities"] = entities_to_map_records(self.entities)
         saved_path = save_map(target, self.map_data)
         self.map_path = saved_path
@@ -263,30 +313,8 @@ class MapEditorSession:
         return saved_path
 
     def screen_to_ground_xz(self, mouse_x: int, mouse_y: int, viewport_height: int) -> tuple[float, float] | None:
-        """Pretvara koordinate miša na ekranu u presek sa ravni y = 0 u 3D svetu."""
-        modelview = glGetDoublev(GL_MODELVIEW_MATRIX)
-        projection = glGetDoublev(GL_PROJECTION_MATRIX)
-        viewport = glGetIntegerv(GL_VIEWPORT)
-
-        win_x = float(mouse_x)
-        win_y = float(viewport_height - mouse_y)
-
-        near_pt = gluUnProject(win_x, win_y, 0.0, modelview, projection, viewport)
-        far_pt = gluUnProject(win_x, win_y, 1.0, modelview, projection, viewport)
-
-        dx = far_pt[0] - near_pt[0]
-        dy = far_pt[1] - near_pt[1]
-        dz = far_pt[2] - near_pt[2]
-
-        if abs(dy) < 1e-6:
-            return None
-        t = -near_pt[1] / dy
-        if t < 0.0:
-            return None
-
-        hit_x = near_pt[0] + t * dx
-        hit_z = near_pt[2] + t * dz
-        return (float(hit_x), float(hit_z))
+        """Pretvara koordinate miša na ekranu u 3D tačku (x, z) na površini terena."""
+        return _pick_ground_xz(mouse_x, mouse_y, viewport_height, terrain=self.terrain)
 
     def set_doodad(self, doodad_id: str):
         if doodad_id in DOODAD_IDS:
@@ -304,3 +332,31 @@ class MapEditorSession:
         self.tool = "doodad"
         spec = get_doodad_spec(self.doodad_id)
         self.status_message = f"Doodad: {spec.label} ({spec.category})"
+
+    def cycle_terrain_brush_radius(self):
+        radii = (0.5, 1, 2, 3, 5)
+        idx = radii.index(self.terrain_brush_radius) if self.terrain_brush_radius in radii else 0
+        self.terrain_brush_radius = radii[(idx + 1) % len(radii)]
+        self.status_message = f"Radijus četkice: {self.terrain_brush_radius}"
+
+    def paint_terrain_at(self, world_x: float, world_z: float) -> bool:
+        changed = self.terrain.apply_brush(
+            world_x=world_x,
+            world_z=world_z,
+            mode=self.terrain_brush_mode,
+            ground_type=self.terrain_ground_type,
+            radius_tiles=self.terrain_brush_radius,
+        )
+        if changed:
+            self._sync_entities_to_terrain()
+            self.is_dirty = True
+        return changed
+
+    def build_terrain_brush_preview(self, world_x: float, world_z: float) -> dict[str, Any]:
+        return {
+            "x": float(world_x),
+            "z": float(world_z),
+            "radius_tiles": self.terrain_brush_radius,
+            "mode": self.terrain_brush_mode,
+            "ground_type": self.terrain_ground_type,
+        }
