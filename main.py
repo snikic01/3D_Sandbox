@@ -90,6 +90,13 @@ def _consume_header_menu_click(top_header):
     return False
 
 
+def _find_selected_entity(entities):
+    for e in entities:
+        if getattr(e, "selected", False):
+            return e
+    return None
+
+
 def main():
     """Glavna petlja 3D RTS engine-a: početni meni, editor mapa, pauza/meni u igri, simulacija, render i HUD."""
     pygame.init()
@@ -416,7 +423,7 @@ def main():
                 continue
 
             render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
-            selected_entity = next((e for e in entities if e.selected), None)
+            selected_entity = _find_selected_entity(entities)
             hud.draw(width, height, selected_entity, pending_build_type=builder.pending_build_type)
             top_header.render(width, height)
             pause_menu.render(width, height)
@@ -426,7 +433,7 @@ def main():
         if _consume_header_menu_click(top_header):
             pause_menu.open()
             render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
-            selected_entity = next((e for e in entities if e.selected), None)
+            selected_entity = _find_selected_entity(entities)
             hud.draw(width, height, selected_entity, pending_build_type=builder.pending_build_type)
             top_header.render(width, height)
             pause_menu.render(width, height)
@@ -456,21 +463,24 @@ def main():
                 entity.update(dt, all_entities=entities)
 
         resolve_collisions(entities)
+        input_handler.process_world_clicks(entities, height, terrain=terrain)
 
-        for proj in projectiles:
-            if hasattr(proj, "update"):
-                proj.update(dt)
-        projectiles = [proj for proj in projectiles if getattr(proj, "active", False)]
+        if projectiles:
+            next_projectiles = []
+            for proj in projectiles:
+                if hasattr(proj, "update"):
+                    proj.update(dt)
+                if getattr(proj, "active", False):
+                    next_projectiles.append(proj)
+            projectiles = next_projectiles
 
-        entities[:] = [e for e in entities if not getattr(e, "is_finished", False)]
+        if any(getattr(e, "is_finished", False) for e in entities):
+            entities[:] = [e for e in entities if not getattr(e, "is_finished", False)]
         sim_ms = (time.perf_counter() - t0) * 1000.0
 
         t1 = time.perf_counter()
         render_scene(camera, entities, width, height, projectiles=projectiles, terrain=terrain)
-        render_ms = (time.perf_counter() - t1) * 1000.0
-
-        t2 = time.perf_counter()
-        selected_entity = next((e for e in entities if e.selected), None)
+        selected_entity = _find_selected_entity(entities)
         mx, my = pygame.mouse.get_pos()
         builder.draw_preview(
             mx,
@@ -482,10 +492,9 @@ def main():
             selected_entity=selected_entity,
             terrain=terrain,
         )
+        render_ms = (time.perf_counter() - t1) * 1000.0
 
-        input_handler.process_world_clicks(entities, height, terrain=terrain)
-
-        selected_entity = next((e for e in entities if e.selected), None)
+        t2 = time.perf_counter()
         hud.draw(width, height, selected_entity, pending_build_type=builder.pending_build_type)
         top_header.render(width, height)
 
@@ -493,7 +502,7 @@ def main():
         ui_flip_ms = (time.perf_counter() - t2) * 1000.0
 
         now = time.monotonic()
-        if max(sim_ms, render_ms, ui_flip_ms) > 15.0 and (now - last_lag_log) > 0.5:
+        if max(sim_ms, render_ms, ui_flip_ms) > 25.0 and (now - last_lag_log) > 0.5:
             last_lag_log = now
             print(
                 f"[LAG | FPS={clock.get_fps():.1f}] "
