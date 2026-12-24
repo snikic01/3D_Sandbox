@@ -1,0 +1,24 @@
+newmtl skin
+Kd 0.44 0.56 0.33
+
+newmtl skin_d
+Kd 0.29 0.39 0.23
+
+newmtl belly
+Kd 0.56 0.62 0.42
+
+newmtl cloth
+Kd 0.24 0.18 0.14
+
+newmtl flesh
+Kd 0.8 0.2 0.3
+
+newmtl bone
+Kd 0.9 0.86 0.7
+
+newmtl eye
+Kd 1.0 0.82 0.1
+
+newmtl mouth
+Kd 0.12 0.03 0.04
+

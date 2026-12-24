@@ -1,5 +1,6 @@
 import math
 import time
+from renderer.creep_renderer import clear_creep_cache, draw_creep
 from OpenGL.GL import (
     GL_BLEND,
     GL_COMPILE,
@@ -55,6 +56,8 @@ def clear_unit_cache():
         if dl:
             glDeleteLists(dl, 1)
     _STATIC_BODY_CACHE.clear()
+
+    clear_creep_cache()
 
 
 def _rgba(color, alpha=1.0, tint=None, tint_strength=0.0):
@@ -183,17 +186,6 @@ def _render_hero_static_torso(armor_rgba, dark_cloth_rgba, metal_rgba, rust_rgba
 
     _draw_box((0.0, 0.90, 0.02), (0.28, 0.26, 0.28), armor_rgba)
     _draw_box((0.0, 0.91, 0.155), (0.22, 0.07, 0.03), visor_rgba)
-
-
-def _render_creep_static_torso(skin_rgba, flesh_rgba, rot_rgba, eye_rgba):
-    """Statični pognuti trup i glava creep-a u lokalnim koordinatama oko (0, 0.52, 0.03)."""
-    _draw_box((0.0, 0.0, 0.0), (0.38, 0.36, 0.24), flesh_rgba)
-    _draw_box((0.0, 0.03, 0.04), (0.32, 0.24, 0.20), skin_rgba)
-    _draw_box((-0.06, 0.08, -0.12), (0.14, 0.14, 0.08), rot_rgba)
-
-    _draw_box((0.0, 0.28, 0.10), (0.25, 0.23, 0.24), flesh_rgba)
-    _draw_box((-0.06, 0.30, 0.225), (0.05, 0.04, 0.02), eye_rgba)
-    _draw_box((0.06, 0.30, 0.225), (0.05, 0.04, 0.02), eye_rgba)
 
 
 def _infer_facing_yaw(entity):
@@ -329,78 +321,6 @@ def draw_portable_hero(entity, alpha=1.0, tint=None, tint_strength=0.0):
 
 
 def draw_portable_creep(entity, alpha=1.0, tint=None, tint_strength=0.0):
-    """Iscrtava pognutog zombie/mutant creep-a sa kandžama i animacijom napada."""
-    pos = entity.pos
-    size = entity.size
-    base = tuple(entity.color) if getattr(entity, "color", None) else (0.85, 0.25, 0.35)
-
-    sx = float(size[0]) if len(size) > 0 else 0.8
-    sy = float(size[1]) if len(size) > 1 else 0.8
-    sz = float(size[2]) if len(size) > 2 else 0.8
-    uniform_scale = max(0.35, min(sx, sz))
-
-    skin_rgba = _rgba(base, alpha, tint, tint_strength)
-    flesh_rgba = _rgba((0.42, 0.56, 0.34), alpha, tint, tint_strength)
-    rot_rgba = _rgba((0.24, 0.16, 0.16), alpha, tint, tint_strength)
-    claw_rgba = _rgba((0.88, 0.84, 0.72), alpha, tint, tint_strength)
-    eye_rgba = _rgba((1.0, 0.85, 0.15), alpha, tint, tint_strength)
-
+    """Iscrtava animiranog ghoul creep-a."""
     yaw_deg = math.degrees(_infer_facing_yaw(entity))
-    walk, swing = _motion_phase(entity)
-
-    use_blend = alpha < 0.999
-    if use_blend:
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-
-    glPushMatrix()
-    glTranslatef(float(pos[0]), float(pos[1]) - sy * 0.5, float(pos[2]))
-    glRotatef(yaw_deg, 0.0, 1.0, 0.0)
-    glScalef(uniform_scale * 1.15, uniform_scale * (sy / max(0.4, uniform_scale)), uniform_scale * 1.15)
-
-    shamble = walk * 24.0
-    hunch = 18.0 + swing * 18.0
-
-    _draw_box((-0.13, 0.18, 0.0), (0.12, 0.36, 0.14), rot_rgba, rot_deg=(shamble, 0.0, 0.0))
-    _draw_box((0.13, 0.18, 0.0), (0.12, 0.36, 0.14), rot_rgba, rot_deg=(-shamble, 0.0, 0.0))
-
-    glPushMatrix()
-    glTranslatef(0.0, 0.52, 0.03)
-    glRotatef(hunch, 1.0, 0.0, 0.0)
-
-    can_cache = not use_blend and (tint is None or tint_strength <= 0.0) and not _is_compiling_list()
-    if can_cache:
-        key = ("creep", round(float(base[0]), 4), round(float(base[1]), 4), round(float(base[2]), 4))
-        dl = _STATIC_BODY_CACHE.get(key)
-        if dl is None:
-            dl = glGenLists(1)
-            glNewList(dl, GL_COMPILE)
-            _render_creep_static_torso(skin_rgba, flesh_rgba, rot_rgba, eye_rgba)
-            glEndList()
-            _STATIC_BODY_CACHE[key] = dl
-        glCallList(dl)
-    else:
-        _render_creep_static_torso(skin_rgba, flesh_rgba, rot_rgba, eye_rgba)
-
-    left_reach = -58.0 - swing * 42.0 - shamble * 0.4
-    right_reach = -58.0 - swing * 55.0 + shamble * 0.4
-
-    glPushMatrix()
-    glTranslatef(-0.24, 0.06, 0.04)
-    glRotatef(left_reach, 1.0, 0.0, 0.0)
-    _draw_box((0.0, -0.16, 0.0), (0.11, 0.34, 0.11), skin_rgba)
-    _draw_box((0.0, -0.35, 0.03), (0.09, 0.08, 0.14), claw_rgba)
-    glPopMatrix()
-
-    glPushMatrix()
-    glTranslatef(0.24, 0.06, 0.04)
-    glRotatef(right_reach, 1.0, 0.0, 0.0)
-    _draw_box((0.0, -0.16, 0.0), (0.11, 0.34, 0.11), skin_rgba)
-    _draw_box((0.0, -0.35, 0.03), (0.09, 0.08, 0.14), claw_rgba)
-    glPopMatrix()
-
-    glPopMatrix()
-    glPopMatrix()
-
-    if use_blend:
-        glDisable(GL_BLEND)
+    draw_creep(entity, yaw_deg, alpha, tint, tint_strength)
