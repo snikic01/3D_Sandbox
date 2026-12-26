@@ -1,6 +1,6 @@
 from world.buildings import Building
 from world.factions import get_slot_spec
-from world.units import Creep, Hero
+from world.units import Creep, Ghoul, Hero
 from world.doodads import create_doodad_entity, get_doodad_spec, is_doodad_entity
 
 DEFAULT_BUILDING_SIZES = {
@@ -12,6 +12,7 @@ DEFAULT_BUILDING_SIZES = {
 DEFAULT_ENTITY_Y = {
     "hero": 0.5,
     "creep": 0.4,
+    "ghoul": 0.4,
     "farm": 0.75,
     "turret": 0.75,
     "wall": 1.0,
@@ -81,7 +82,6 @@ def create_initial_entities():
 
     return [hero, c1, c2, farm, turret]
 
-
 def spawn_entities_from_map(map_data: dict):
     """Kreira entitete iz učitanog .rtsmap rečnika; vraća početne ako nema zapisa."""
     raw_entities = (map_data or {}).get("entities") or []
@@ -90,6 +90,7 @@ def spawn_entities_from_map(map_data: dict):
 
     spawned = []
     hero_count = 0
+    ghoul_count = 0
     creep_count = 0
     building_count = 0
 
@@ -162,6 +163,17 @@ def spawn_entities_from_map(map_data: dict):
                 h.color = color
             spawned.append(h)
 
+        elif ent_type == "ghoul" or (kind == "unit" and ent_type == "ghoul"):
+            ghoul_count += 1
+            y = float(item.get("y", DEFAULT_ENTITY_Y["ghoul"]))
+            name = str(item.get("name") or f"Ghoul {ghoul_count}")
+            g = Ghoul(name=name, pos=(x, y, z))
+            g.team = team
+            g.slot_id = spec.slot_id
+            if hasattr(g, "color"):
+                g.color = color
+            spawned.append(g)
+
         elif kind == "unit" or ent_type == "creep":
             creep_count += 1
             y = float(item.get("y", DEFAULT_ENTITY_Y["creep"]))
@@ -202,7 +214,6 @@ def spawn_entities_from_map(map_data: dict):
             spawned.append(d)
 
     return spawned if spawned else create_initial_entities()
-
 
 def entities_to_map_records(entities) -> list[dict]:
     """Pretvara aktivne entitete iz sveta u serijalizovane zapise za .rtsmap."""
@@ -300,14 +311,28 @@ def entities_to_map_records(entities) -> list[dict]:
                     "yaw": yaw,
                 }
             )
-
+        elif isinstance(ent, Ghoul):
+            records.append(
+                {
+                    "id": f"u_{idx + 1}",
+                    "kind": "unit",
+                    "type": "ghoul",
+                    "name": name,
+                    "slot": spec.slot_id,
+                    "team": team,
+                    "color": color_list,
+                    "x": x,
+                    "y": y,
+                    "z": z,
+                    "yaw": float(getattr(ent, "yaw", 0.0)),
+                }
+            )
     return records
 
 def _ground_y(terrain, x: float, z: float) -> float:
     if terrain is not None and hasattr(terrain, "get_height_at_world"):
         return float(terrain.get_height_at_world(x, z))
     return 0.0
-
 
 def spawn_entities_from_map(map_data: dict, terrain=None):
     """Kreira entitete iz učitanog .rtsmap rečnika; vraća početne ako nema zapisa."""
@@ -317,6 +342,7 @@ def spawn_entities_from_map(map_data: dict, terrain=None):
 
     spawned = []
     hero_count = 0
+    ghoul_count = 0
     creep_count = 0
     building_count = 0
 
@@ -395,6 +421,20 @@ def spawn_entities_from_map(map_data: dict, terrain=None):
             if hasattr(h, "color"):
                 h.color = color
             spawned.append(h)
+
+        elif ent_type == "ghoul" or (kind == "unit" and ent_type == "ghoul"):
+            ghoul_count += 1
+            base_y = float(item.get("y", DEFAULT_ENTITY_Y["ghoul"]))
+            y = gy + base_y
+            name = str(item.get("name") or f"Ghoul {ghoul_count}")
+            g = Ghoul(name=name, pos=(x, y, z))
+            g.team = team
+            g.slot_id = spec.slot_id
+            g.terrain = terrain
+            g.base_y_offset = base_y
+            if hasattr(g, "color"):
+                g.color = color
+            spawned.append(g)
 
         elif kind == "unit" or ent_type == "creep":
             creep_count += 1

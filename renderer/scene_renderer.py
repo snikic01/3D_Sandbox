@@ -8,6 +8,7 @@ from renderer.wall_renderer import draw_portable_wall
 from world.doodads import is_doodad_entity
 from world.factions import get_slot_spec
 from world.placement import has_build_obstruction
+from renderer.ghoul_renderer import draw_portable_ghoul
 
 
 def _resolve_entity_color(entity):
@@ -66,6 +67,8 @@ def _draw_entity_shape(entity, resolved_color=None, alpha=1.0, tint=(1.0, 1.0, 1
         draw_portable_hero(entity)
     elif entity_kind == "creep":
         draw_portable_creep(entity)
+    elif entity_kind == "ghoul":
+        draw_portable_ghoul(entity, alpha=alpha, tint=tint, tint_strength=tint_strength)
     elif entity_kind == "doodad" or is_doodad_entity(entity):
         draw_doodad(entity)
     else:
